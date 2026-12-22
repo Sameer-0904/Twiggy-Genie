@@ -6,9 +6,12 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from twiggy.config.settings import get_settings
+from twiggy.infrastructure.database import models as _models  # noqa: F401
+from twiggy.infrastructure.database.base import Base
+from twiggy.infrastructure.database.connection import normalize_async_database_url
 
 config = context.config
 
@@ -16,10 +19,10 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+db_url, db_connect_args = normalize_async_database_url(settings.database_url)
+config.set_main_option("sqlalchemy.url", db_url)
 
-# Domain metadata will be imported and bound here in Phase 1.
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
@@ -43,11 +46,11 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """Create async engine and execute migrations."""
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    """Create async engine with normalized URL/SSL args and execute migrations."""
+    connectable = create_async_engine(
+        db_url,
         poolclass=pool.NullPool,
+        connect_args=db_connect_args,
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
