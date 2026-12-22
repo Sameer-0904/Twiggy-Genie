@@ -28,11 +28,15 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://localhost:6379/0"
 
-    # Security (overridden in production via environment variables)
+    # Security & Supabase Google OAuth
     jwt_secret_key: str = "dev-only-insecure-secret-change-before-production"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440
     eval_token_expire_minutes: int = 1440
+    supabase_url: str = ""
+    supabase_publishable_key: str = ""
+    supabase_jwt_secret: str = ""
+    oauth_default_redirect_url: str = "http://localhost:3000/auth/callback"
 
     # CORS & Rate Limiting
     cors_origins: list[str] = ["http://localhost:3000"]
@@ -44,11 +48,12 @@ class Settings(BaseSettings):
     genie_fallback_model: str = "gemini-3.5-flash-lite"
     genie_temperature: float = 0.1
 
-    # Business Rule Defaults (Phase 1+)
+    # Business Rule Defaults & Lifecycle Simulator
     confirmation_ttl_seconds: int = 300
     high_value_threshold_inr: int = 2000
     enforce_wall_clock_open_hours: bool = False
     order_simulator_step_seconds: int = 15
+    enable_background_simulator: bool = True
 
 
 @lru_cache

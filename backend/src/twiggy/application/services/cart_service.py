@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from twiggy.application.services.delivery_service import DeliveryService
+from twiggy.domain.exceptions import ConflictError, DomainValidationError, EntityNotFoundError
+from twiggy.domain.policies.pricing import calculate_order_pricing
+from twiggy.infrastructure.database.models import CartItemModel, CartModel, UserModel
+from twiggy.infrastructure.database.repositories import (
+    CartRepository,
+    DishRepository,
+    UserRepository,
+)
+from twiggy.schemas.cart import CartItemResponse, CartResponse, CartRestaurantSummary
+
+MAX_ITEM_QUANTITY = 20
+
+
+class CartService:
+    """User-isolated cart operations with server-side pricing and availability checks."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._cart_repo = CartRepository(session)
+        self._dish_repo = DishRepository(session)
+        self._user_repo = UserRepository(session)
+
+    async def _clear_items(self, cart: CartModel) -> None:
+        await self._cart_repo.clear_cart(cart)
+
+    async def _build_response(self, user: UserModel, cart: CartModel | None) -> CartResponse:
+        if cart is None or not cart.items or cart.restaurant is None:
+            return CartResponse(
+                cart_id=cart.id if cart is not None else None,
+                version=cart.version if cart is not None else 1,
+                restaurant=None,
+                items=[],
+                item_count=0,
+                subtotal=0,
+                delivery_fee=0,
+                taxes=0,
+                total_amount=0,
+                estimated_eta_minutes=None,
+                restaurant_is_open=None,
+                budget_exceeded=False,
+            )
+
+        restaurant = cart.restaurant
+        default_addr = await self._user_repo.get_default_address(user.id)
+        user_lat = default_addr.lat if default_addr is not None else None
+        user_lng = default_addr.lng if default_addr is not None else None
+
+        delivery = DeliveryService.estimate_for_restaurant(
+            restaurant_lat=restaurant.lat,
+            restaurant_lng=restaurant.lng,
+            restaurant_city=restaurant.city,
+            user_lat=user_lat,
+            user_lng=user_lng,
+        )
+
+        item_dtos: list[CartItemResponse] = []
+        subtotal = 0
+        max_prep = 0
+        total_qty = 0
+
+        for item in cart.items:
+            dish = item.dish
+            line_total = dish.price * item.quantity
+            subtotal += line_total
+            total_qty += item.quantity
+            if dish.prep_minutes > max_prep:
+                max_prep = dish.prep_minutes
+            item_dtos.append(
+                CartItemResponse(
+                    id=item.id,
+                    dish_id=dish.id,
+                    dish_name=dish.name,
+                    veg_type=dish.veg_type,
+                    jain_friendly=dish.jain_friendly,
+                    allergens=list(dish.allergens or []),
+                    unit_price=dish.price,
+                    quantity=item.quantity,
+                    line_total=line_total,
+                    prep_minutes=dish.prep_minutes,
+                )
+            )
+
+        pricing = calculate_order_pricing(subtotal, distance_km=delivery.distance_km)
+        eta = DeliveryService.dish_eta_minutes(max_prep, delivery.travel_minutes)
+        budget_exceeded = (
+            user.default_budget is not None and pricing.total_amount > user.default_budget
+        )
+
+        return CartResponse(
+            cart_id=cart.id,
+            version=cart.version,
+            restaurant=CartRestaurantSummary(
+                id=restaurant.id,
+                name=restaurant.name,
+                city=restaurant.city,
+                cuisine=restaurant.cuisine,
+                is_open=restaurant.is_open,
+            ),
+            items=item_dtos,
+            item_count=total_qty,
+            subtotal=pricing.subtotal,
+            delivery_fee=pricing.delivery_fee,
+            taxes=pricing.taxes,
+            total_amount=pricing.total_amount,
+            estimated_eta_minutes=eta,
+            restaurant_is_open=restaurant.is_open,
+            budget_exceeded=budget_exceeded,
+        )
+
+    async def get_cart(self, user: UserModel) -> CartResponse:
+        """Return the authenticated user's current cart with live totals."""
+        cart = await self._cart_repo.get_by_user_id(user.id)
+        if cart is not None:
+            await self._session.refresh(cart, attribute_names=["items", "restaurant"])
+        return await self._build_response(user, cart)
+
+    async def add_item(
+        self,
+        user: UserModel,
+        *,
+        dish_id: str,
+        quantity: int,
+        replace_restaurant_cart: bool = False,
+    ) -> CartResponse:
+        """Add a dish to the user's cart after validating availability and compatibility."""
+        dish = await self._dish_repo.get_by_id(dish_id)
+        if dish is None:
+            raise EntityNotFoundError("Dish", dish_id)
+
+        if not dish.restaurant.is_open:
+            raise ConflictError(
+                f"Restaurant '{dish.restaurant.name}' is currently closed and cannot take orders.",
+                code="RESTAURANT_CLOSED",
+                details={"restaurant_id": dish.restaurant.id},
+            )
+
+        cart = await self._cart_repo.get_or_create_for_user(user.id, for_update=True)
+        await self._session.refresh(cart, attribute_names=["items", "restaurant"])
+
+        if (
+            cart.restaurant_id is not None
+            and cart.items
+            and cart.restaurant_id != dish.restaurant_id
+        ):
+            if not replace_restaurant_cart:
+                raise ConflictError(
+                    "Your cart already contains items from another restaurant. "
+                    "Set replace_restaurant_cart=true or clear the cart first.",
+                    code="RESTAURANT_CONFLICT",
+                    details={
+                        "current_restaurant_id": cart.restaurant_id,
+                        "new_restaurant_id": dish.restaurant_id,
+                    },
+                )
+            await self._clear_items(cart)
+
+        existing = await self._cart_repo.find_item_by_dish(cart.id, dish.id)
+        if existing is not None:
+            new_qty = existing.quantity + quantity
+            if new_qty > MAX_ITEM_QUANTITY:
+                raise DomainValidationError(
+                    f"Maximum quantity per dish is {MAX_ITEM_QUANTITY}."
+                )
+            existing.quantity = new_qty
+        else:
+            new_item = CartItemModel(cart_id=cart.id, dish_id=dish.id, quantity=quantity)
+            self._cart_repo.add_item(new_item)
+
+        cart.restaurant_id = dish.restaurant_id
+        cart.version += 1
+        await self._session.commit()
+
+        refreshed = await self._cart_repo.get_by_user_id(user.id)
+        if refreshed is not None:
+            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
+        return await self._build_response(user, refreshed)
+
+    async def update_item_quantity(
+        self,
+        user: UserModel,
+        *,
+        item_id: object,
+        quantity: int,
+    ) -> CartResponse:
+        """Update item quantity (or remove when 0) for a cart item owned by user."""
+        from uuid import UUID
+
+        assert isinstance(item_id, UUID)
+        item = await self._cart_repo.get_item_for_user(user.id, item_id)
+        if item is None:
+            raise EntityNotFoundError("CartItem", str(item_id))
+
+        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
+        assert cart is not None
+
+        if quantity == 0:
+            await self._cart_repo.delete_item(item)
+            await self._session.flush()
+            await self._session.refresh(cart, attribute_names=["items"])
+            if not cart.items:
+                cart.restaurant_id = None
+        else:
+            if not item.dish.restaurant.is_open:
+                raise ConflictError(
+                    "Restaurant is currently closed and cannot take orders.",
+                    code="RESTAURANT_CLOSED",
+                )
+            item.quantity = quantity
+
+        cart.version += 1
+        await self._session.commit()
+
+        refreshed = await self._cart_repo.get_by_user_id(user.id)
+        if refreshed is not None:
+            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
+        return await self._build_response(user, refreshed)
+
+    async def remove_item(self, user: UserModel, *, item_id: object) -> CartResponse:
+        """Remove an owned cart item."""
+        return await self.update_item_quantity(user, item_id=item_id, quantity=0)
+
+    async def clear_cart(self, user: UserModel) -> CartResponse:
+        """Remove all items from the authenticated user's cart."""
+        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
+        if cart is None:
+            return await self._build_response(user, None)
+
+        await self._session.refresh(cart, attribute_names=["items"])
+        await self._clear_items(cart)
+        cart.version += 1
+        await self._session.commit()
+
+        refreshed = await self._cart_repo.get_by_user_id(user.id)
+        if refreshed is not None:
+            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
+        return await self._build_response(user, refreshed)

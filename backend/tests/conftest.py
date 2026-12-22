@@ -12,13 +12,38 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from twiggy.api.dependencies import get_token_verifier
 from twiggy.api.main import app
+from twiggy.config.settings import Settings, get_settings
 from twiggy.infrastructure.database.base import Base
 from twiggy.infrastructure.database.dataset_loader import validate_and_load_dataset
 from twiggy.infrastructure.database.repositories import DishRepository, RestaurantRepository
 from twiggy.infrastructure.database.session import get_db_session
+from twiggy.infrastructure.security import TokenVerifier
 
 RAW_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+TEST_SUPABASE_URL = "https://testproject.supabase.co"
+TEST_JWT_SECRET = "test-jwt-secret-key-with-at-least-32-characters"
+
+
+def build_test_settings() -> Settings:
+    """Create deterministic Settings isolated from local `.env` files."""
+    return Settings(
+        app_env="test",
+        debug=True,
+        jwt_secret_key=TEST_JWT_SECRET,
+        jwt_algorithm="HS256",
+        supabase_url=TEST_SUPABASE_URL,
+        supabase_publishable_key="test-publishable-key",
+        supabase_jwt_secret="",
+        enable_background_simulator=False,
+    )
+
+
+@pytest.fixture
+def test_settings() -> Settings:
+    """Expose deterministic test settings to tests."""
+    return build_test_settings()
 
 
 @pytest.fixture
@@ -54,14 +79,23 @@ async def seeded_session(db_session: AsyncSession) -> AsyncSession:
     return db_session
 
 
-@pytest.fixture
-async def async_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """Provide an HTTPX AsyncClient wired to the isolated test session."""
-
+def _apply_app_overrides(session: AsyncSession, settings: Settings) -> None:
     async def _override_db_session() -> AsyncGenerator[AsyncSession, None]:
-        yield db_session
+        yield session
 
+    verifier = TokenVerifier(settings)
     app.dependency_overrides[get_db_session] = _override_db_session
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_token_verifier] = lambda: verifier
+
+
+@pytest.fixture
+async def async_client(
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> AsyncGenerator[AsyncClient, None]:
+    """Provide an HTTPX AsyncClient wired to the isolated test session."""
+    _apply_app_overrides(db_session, test_settings)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
@@ -69,13 +103,12 @@ async def async_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, 
 
 
 @pytest.fixture
-async def seeded_client(seeded_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+async def seeded_client(
+    seeded_session: AsyncSession,
+    test_settings: Settings,
+) -> AsyncGenerator[AsyncClient, None]:
     """Provide an HTTPX AsyncClient backed by the seeded 120-restaurant dataset."""
-
-    async def _override_db_session() -> AsyncGenerator[AsyncSession, None]:
-        yield seeded_session
-
-    app.dependency_overrides[get_db_session] = _override_db_session
+    _apply_app_overrides(seeded_session, test_settings)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client

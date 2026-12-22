@@ -25,7 +25,8 @@ def _error_response(
             details=details or {},
         )
     )
-    return JSONResponse(status_code=status_code, content=payload.model_dump())
+    headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
+    return JSONResponse(status_code=status_code, content=payload.model_dump(), headers=headers)
 
 
 async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse:

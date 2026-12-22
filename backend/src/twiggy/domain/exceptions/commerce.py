@@ -43,3 +43,48 @@ class DomainValidationError(TwiggyDomainError):
             status_code=422,
             details=details,
         )
+
+
+class AuthenticationError(TwiggyDomainError):
+    """Raised when bearer credentials are missing, expired, or invalid."""
+
+    def __init__(self, message: str = "Invalid or expired authentication token.") -> None:
+        super().__init__(
+            message,
+            code="AUTHENTICATION_ERROR",
+            status_code=401,
+        )
+
+
+class AuthorizationError(TwiggyDomainError):
+    """Raised when an authenticated principal lacks permission for an action."""
+
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this action.",
+        *,
+        code: str = "AUTHORIZATION_ERROR",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=403,
+        )
+
+
+class ConflictError(TwiggyDomainError):
+    """Raised when resource state prevents an operation (e.g., closed restaurant)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "CONFLICT_ERROR",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=409,
+            details=details,
+        )

@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from twiggy.domain.enums.food import VegType
 from twiggy.infrastructure.database.models.dish import DishModel
@@ -16,6 +17,16 @@ class DishRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def get_by_id(self, dish_id: str) -> DishModel | None:
+        """Fetch a single dish with its parent restaurant loaded."""
+        stmt = (
+            select(DishModel)
+            .options(selectinload(DishModel.restaurant))
+            .where(DishModel.id == dish_id.strip())
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def list_for_restaurant(
         self,

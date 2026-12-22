@@ -83,3 +83,20 @@ CITY_CENTROIDS: dict[str, tuple[float, float]] = {
     "Mumbai": (19.05897, 72.87822),
     "Pune": (18.51159, 73.87447),
 }
+
+
+def normalize_city(raw_city: str) -> str:
+    """Validate and return canonical city casing across supported Twiggy cities."""
+    cleaned = raw_city.strip().lower()
+    for city in SUPPORTED_CITIES:
+        if city.lower() == cleaned:
+            return city
+    raise ValueError(
+        f"Unsupported city {raw_city!r}. Supported cities: {', '.join(SUPPORTED_CITIES)}."
+    )
+
+
+def normalize_allergen_list(raw_allergens: list[str] | tuple[str, ...]) -> list[str]:
+    """Lowercase, trim, and deduplicate allergen names preserving order."""
+    cleaned = [item.strip().lower() for item in raw_allergens if item and item.strip()]
+    return list(dict.fromkeys(cleaned))
