@@ -11,6 +11,7 @@ from twiggy.application.services import (
     AuthService,
     CartService,
     ConfirmationService,
+    GenieService,
     MenuService,
     OrderService,
     RestaurantService,
@@ -21,6 +22,7 @@ from twiggy.domain.exceptions import AuthenticationError
 from twiggy.infrastructure.database import get_db_session
 from twiggy.infrastructure.database.models import UserModel
 from twiggy.infrastructure.database.repositories import DishRepository, RestaurantRepository
+from twiggy.infrastructure.llm import GeminiModelRouter
 from twiggy.infrastructure.security import TokenVerifier
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -92,3 +94,28 @@ def get_menu_service(
 ) -> MenuService:
     """Provide a MenuService bound to the request database session."""
     return MenuService(RestaurantRepository(session), DishRepository(session))
+
+
+def get_bearer_token(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> str:
+    """Extract raw Bearer token string for forwarding user auth to /mcp."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AuthenticationError("Missing Bearer authentication token.")
+    return credentials.credentials
+
+
+def get_llm_router(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GeminiModelRouter:
+    """Provide the Gemini 3.1/3.5 Flash Lite router (overridable in tests)."""
+    return GeminiModelRouter(settings)
+
+
+def get_genie_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    llm_router: Annotated[GeminiModelRouter, Depends(get_llm_router)],
+) -> GenieService:
+    """Provide a GenieService bound to the request database session and LLM router."""
+    return GenieService(session, settings, llm_router=llm_router)

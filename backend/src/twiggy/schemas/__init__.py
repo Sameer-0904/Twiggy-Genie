@@ -21,6 +21,15 @@ from twiggy.schemas.confirmation import (
     PreviewItemSummary,
 )
 from twiggy.schemas.dish import DishItem, RestaurantMenuResponse
+from twiggy.schemas.genie import (
+    ConversationDetailDTO,
+    ConversationMessageDTO,
+    ConversationSummaryDTO,
+    GenieChatRequest,
+    GenieChatResponse,
+    GenieToolCallRecord,
+    GenieUsageStats,
+)
 from twiggy.schemas.mcp import (
     MCPCartOutput,
     MCPDishResult,
@@ -61,11 +70,18 @@ __all__ = [
     "CartResponse",
     "CartRestaurantSummary",
     "ConfirmOrderRequest",
+    "ConversationDetailDTO",
+    "ConversationMessageDTO",
+    "ConversationSummaryDTO",
     "DishItem",
     "ErrorDetail",
     "ErrorResponse",
     "EvalTokenRequest",
     "EvalTokenResponse",
+    "GenieChatRequest",
+    "GenieChatResponse",
+    "GenieToolCallRecord",
+    "GenieUsageStats",
     "GoogleOAuthUrlResponse",
     "MCPCartOutput",
     "MCPDishResult",

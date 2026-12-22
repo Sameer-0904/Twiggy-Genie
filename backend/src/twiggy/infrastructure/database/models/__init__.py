@@ -2,6 +2,10 @@
 
 from twiggy.infrastructure.database.models.cart import CartItemModel, CartModel
 from twiggy.infrastructure.database.models.confirmation import OrderConfirmationModel
+from twiggy.infrastructure.database.models.conversation import (
+    ConversationMessageModel,
+    ConversationModel,
+)
 from twiggy.infrastructure.database.models.dish import DishModel
 from twiggy.infrastructure.database.models.order import (
     OrderItemModel,
@@ -14,6 +18,8 @@ from twiggy.infrastructure.database.models.user import UserAddressModel, UserMod
 __all__ = [
     "CartItemModel",
     "CartModel",
+    "ConversationMessageModel",
+    "ConversationModel",
     "DishModel",
     "OrderConfirmationModel",
     "OrderItemModel",

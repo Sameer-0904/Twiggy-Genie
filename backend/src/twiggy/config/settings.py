@@ -51,11 +51,16 @@ class Settings(BaseSettings):
     ]
     mcp_stateless_http: bool = False
 
-    # Genie LLM Configuration (Phase 4+)
+    # Genie LLM & MCP Client Configuration
     gemini_api_key: str = ""
     genie_primary_model: str = "gemini-3.1-flash-lite"
     genie_fallback_model: str = "gemini-3.5-flash-lite"
     genie_temperature: float = 0.1
+    genie_timeout_seconds: int = 30
+    genie_max_retries: int = 2
+    genie_max_tool_rounds: int = 8
+    genie_mcp_in_process: bool = True
+    genie_mcp_url: str = "http://127.0.0.1:8000/mcp"
 
     # Business Rule Defaults & Lifecycle Simulator
     confirmation_ttl_seconds: int = 300

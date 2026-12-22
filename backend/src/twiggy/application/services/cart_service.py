@@ -158,12 +158,8 @@ class CartService:
         cart = await self._cart_repo.get_or_create_for_user(user.id, for_update=True)
         await self._session.refresh(cart, attribute_names=["items", "restaurant"])
 
-        if (
-            cart.restaurant_id is not None
-            and cart.items
-            and cart.restaurant_id != dish.restaurant_id
-        ):
-            if not replace_restaurant_cart:
+        if cart.items:
+            if cart.restaurant_id != dish.restaurant_id and not replace_restaurant_cart:
                 raise ConflictError(
                     "Your cart already contains items from another restaurant. "
                     "Set replace_restaurant_cart=true or clear the cart first.",
@@ -173,7 +169,8 @@ class CartService:
                         "new_restaurant_id": dish.restaurant_id,
                     },
                 )
-            await self._clear_items(cart)
+            if replace_restaurant_cart:
+                await self._clear_items(cart)
 
         existing = await self._cart_repo.find_item_by_dish(cart.id, dish.id)
         if existing is not None:

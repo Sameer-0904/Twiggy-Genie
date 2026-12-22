@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from twiggy.api.v1.endpoints.auth import router as auth_router
 from twiggy.api.v1.endpoints.carts import router as carts_router
+from twiggy.api.v1.endpoints.genie import router as genie_router
 from twiggy.api.v1.endpoints.health import router as health_router
 from twiggy.api.v1.endpoints.orders import router as orders_router
 from twiggy.api.v1.endpoints.restaurants import router as restaurants_router
@@ -16,3 +17,4 @@ api_v1_router.include_router(users_router)
 api_v1_router.include_router(restaurants_router)
 api_v1_router.include_router(carts_router)
 api_v1_router.include_router(orders_router)
+api_v1_router.include_router(genie_router)
