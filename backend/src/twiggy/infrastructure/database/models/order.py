@@ -86,6 +86,12 @@ class OrderModel(TimestampMixin, Base):
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     estimated_eta_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    confirmation_id: Mapped[str | None] = mapped_column(
+        String(48),
+        ForeignKey("order_confirmations.id"),
+        unique=True,
+        nullable=True,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 

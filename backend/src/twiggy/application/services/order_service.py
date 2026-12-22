@@ -16,7 +16,9 @@ from twiggy.domain.enums.order import (
 )
 from twiggy.domain.exceptions import ConflictError, DomainValidationError, EntityNotFoundError
 from twiggy.domain.policies.pricing import calculate_order_pricing
+from twiggy.guardrails.transaction import validate_cart_items_safety
 from twiggy.infrastructure.database.models import (
+    CartModel,
     OrderItemModel,
     OrderModel,
     OrderStatusEventModel,
@@ -109,28 +111,34 @@ class OrderService:
             ],
         )
 
-    async def _resolve_delivery_destination(
+    async def resolve_delivery_destination(
         self,
         user: UserModel,
-        payload: OrderCreateRequest,
+        *,
+        address_id: UUID | None = None,
+        delivery_address: str | None = None,
+        delivery_city: str | None = None,
+        delivery_lat: float | None = None,
+        delivery_lng: float | None = None,
     ) -> tuple[str, str, float | None, float | None]:
-        if payload.address_id is not None:
-            addr = await self._user_repo.get_address_for_user(user.id, payload.address_id)
+        """Resolve validated delivery address and coordinates owned by the user."""
+        if address_id is not None:
+            addr = await self._user_repo.get_address_for_user(user.id, address_id)
             if addr is None:
-                raise EntityNotFoundError("Address", str(payload.address_id))
+                raise EntityNotFoundError("Address", str(address_id))
             return addr.address_line, addr.city, addr.lat, addr.lng
 
-        if payload.delivery_address is not None:
-            raw_city = payload.delivery_city or user.city
+        if delivery_address is not None:
+            raw_city = delivery_city or user.city
             try:
                 city = normalize_city(raw_city)
             except ValueError as exc:
                 raise DomainValidationError(str(exc)) from exc
             return (
-                payload.delivery_address.strip(),
+                delivery_address.strip(),
                 city,
-                payload.delivery_lat,
-                payload.delivery_lng,
+                delivery_lat,
+                delivery_lng,
             )
 
         default_addr = await self._user_repo.get_default_address(user.id)
@@ -144,37 +152,23 @@ class OrderService:
 
         return (f"{user.city} Central", user.city, None, None)
 
-    async def create_order(
+    async def finalize_order_from_cart(
         self,
+        *,
         user: UserModel,
-        payload: OrderCreateRequest,
+        cart: CartModel,
+        delivery_address: str,
+        delivery_city: str,
+        delivery_lat: float | None,
+        delivery_lng: float | None,
+        notes: str | None,
+        idempotency_key: str | None,
+        confirmation_id: str | None,
     ) -> OrderResponse:
-        """Convert the user's cart into an order inside a single atomic transaction."""
-        idem_key = payload.idempotency_key.strip() if payload.idempotency_key else None
-        if idem_key is not None:
-            existing = await self._order_repo.get_by_idempotency_key(user.id, idem_key)
-            if existing is not None:
-                return self.to_order_response(existing)
-
-        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
-        if cart is None:
-            raise ConflictError("Your cart is empty.", code="EMPTY_CART")
-
-        await self._session.refresh(cart, attribute_names=["items", "restaurant"])
-        if not cart.items or cart.restaurant is None:
-            raise ConflictError("Your cart is empty.", code="EMPTY_CART")
-
+        """Create an atomic order from a validated cart and commit the transaction."""
+        validate_cart_items_safety(user, cart)
         restaurant = cart.restaurant
-        if not restaurant.is_open:
-            raise ConflictError(
-                f"Restaurant '{restaurant.name}' is currently closed and cannot accept orders.",
-                code="RESTAURANT_CLOSED",
-                details={"restaurant_id": restaurant.id},
-            )
-
-        delivery_address, delivery_city, delivery_lat, delivery_lng = (
-            await self._resolve_delivery_destination(user, payload)
-        )
+        assert restaurant is not None
 
         delivery_est = DeliveryService.estimate_for_restaurant(
             restaurant_lat=restaurant.lat,
@@ -225,8 +219,9 @@ class OrderService:
             taxes=pricing.taxes,
             total_amount=pricing.total_amount,
             estimated_eta_minutes=eta_minutes,
-            idempotency_key=idem_key,
-            notes=payload.notes.strip() if payload.notes else None,
+            idempotency_key=idempotency_key,
+            confirmation_id=confirmation_id,
+            notes=notes,
             placed_at=now,
             items=order_items,
             status_events=[
@@ -249,8 +244,8 @@ class OrderService:
             await self._session.commit()
         except IntegrityError:
             await self._session.rollback()
-            if idem_key is not None:
-                winner = await self._order_repo.get_by_idempotency_key(user.id, idem_key)
+            if idempotency_key is not None:
+                winner = await self._order_repo.get_by_idempotency_key(user.id, idempotency_key)
                 if winner is not None:
                     return self.to_order_response(winner)
             raise
@@ -261,6 +256,47 @@ class OrderService:
         created = await self._order_repo.get_by_id_for_user(user.id, order_id)
         assert created is not None
         return self.to_order_response(created)
+
+    async def create_order(
+        self,
+        user: UserModel,
+        payload: OrderCreateRequest,
+    ) -> OrderResponse:
+        """Convert the user's cart into an order inside a single atomic transaction."""
+        idem_key = payload.idempotency_key.strip() if payload.idempotency_key else None
+        if idem_key is not None:
+            existing = await self._order_repo.get_by_idempotency_key(user.id, idem_key)
+            if existing is not None:
+                return self.to_order_response(existing)
+
+        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
+        if cart is None:
+            raise ConflictError("Your cart is empty.", code="EMPTY_CART")
+
+        await self._session.refresh(cart, attribute_names=["items", "restaurant"])
+        validate_cart_items_safety(user, cart)
+
+        delivery_address, delivery_city, delivery_lat, delivery_lng = (
+            await self.resolve_delivery_destination(
+                user,
+                address_id=payload.address_id,
+                delivery_address=payload.delivery_address,
+                delivery_city=payload.delivery_city,
+                delivery_lat=payload.delivery_lat,
+                delivery_lng=payload.delivery_lng,
+            )
+        )
+        return await self.finalize_order_from_cart(
+            user=user,
+            cart=cart,
+            delivery_address=delivery_address,
+            delivery_city=delivery_city,
+            delivery_lat=delivery_lat,
+            delivery_lng=delivery_lng,
+            notes=payload.notes.strip() if payload.notes else None,
+            idempotency_key=idem_key,
+            confirmation_id=None,
+        )
 
     async def list_orders(
         self,
@@ -294,11 +330,20 @@ class OrderService:
             raise EntityNotFoundError("Order", order_id)
         return self.to_order_response(order)
 
-    async def track_order(self, user_id: UUID, order_id: str) -> OrderTrackResponse:
-        """Return live tracking status and timeline for an owned order."""
-        order = await self._order_repo.get_by_id_for_user(user_id, order_id)
-        if order is None:
-            raise EntityNotFoundError("Order", order_id)
+    async def track_order(
+        self,
+        user_id: UUID,
+        order_id: str | None = None,
+    ) -> OrderTrackResponse:
+        """Return live tracking status and timeline for an owned order (or latest order)."""
+        if order_id is None or not order_id.strip():
+            order = await self._order_repo.get_latest_for_user(user_id)
+            if order is None:
+                raise EntityNotFoundError("Order", "latest")
+        else:
+            order = await self._order_repo.get_by_id_for_user(user_id, order_id)
+            if order is None:
+                raise EntityNotFoundError("Order", order_id)
         return OrderTrackResponse(
             order_id=order.id,
             restaurant_id=order.restaurant_id,

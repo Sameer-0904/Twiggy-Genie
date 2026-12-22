@@ -2,6 +2,7 @@
 
 from twiggy.application.services.auth_service import AuthService
 from twiggy.application.services.cart_service import CartService
+from twiggy.application.services.confirmation_service import ConfirmationService
 from twiggy.application.services.delivery_service import DeliveryEstimate, DeliveryService
 from twiggy.application.services.menu_service import MenuFilterParams, MenuService
 from twiggy.application.services.order_service import OrderService
@@ -14,6 +15,7 @@ from twiggy.application.services.user_service import UserService
 __all__ = [
     "AuthService",
     "CartService",
+    "ConfirmationService",
     "DeliveryEstimate",
     "DeliveryService",
     "MenuFilterParams",

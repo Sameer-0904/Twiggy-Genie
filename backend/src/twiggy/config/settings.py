@@ -38,9 +38,18 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     oauth_default_redirect_url: str = "http://localhost:3000/auth/callback"
 
-    # CORS & Rate Limiting
+    # CORS, MCP & Rate Limiting
     cors_origins: list[str] = ["http://localhost:3000"]
     rate_limit_default: str = "120/minute"
+    mcp_public_base_url: str = "http://localhost:8000"
+    mcp_allowed_hosts: list[str] = [
+        "127.0.0.1:*",
+        "localhost:*",
+        "[::1]:*",
+        "testserver",
+        "testserver:*",
+    ]
+    mcp_stateless_http: bool = False
 
     # Genie LLM Configuration (Phase 4+)
     gemini_api_key: str = ""

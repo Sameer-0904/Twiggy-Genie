@@ -5,6 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from twiggy.application.services.delivery_service import DeliveryService
 from twiggy.domain.exceptions import ConflictError, DomainValidationError, EntityNotFoundError
 from twiggy.domain.policies.pricing import calculate_order_pricing
+from twiggy.guardrails.allergens import ensure_allergen_safe
+from twiggy.guardrails.budget import evaluate_budget
+from twiggy.guardrails.dietary import ensure_diet_compatible
 from twiggy.infrastructure.database.models import CartItemModel, CartModel, UserModel
 from twiggy.infrastructure.database.repositories import (
     CartRepository,
@@ -87,8 +90,9 @@ class CartService:
 
         pricing = calculate_order_pricing(subtotal, distance_km=delivery.distance_km)
         eta = DeliveryService.dish_eta_minutes(max_prep, delivery.travel_minutes)
-        budget_exceeded = (
-            user.default_budget is not None and pricing.total_amount > user.default_budget
+        budget_eval = evaluate_budget(
+            total_amount=pricing.total_amount,
+            user_budget=user.default_budget,
         )
 
         return CartResponse(
@@ -109,7 +113,7 @@ class CartService:
             total_amount=pricing.total_amount,
             estimated_eta_minutes=eta,
             restaurant_is_open=restaurant.is_open,
-            budget_exceeded=budget_exceeded,
+            budget_exceeded=budget_eval.budget_exceeded,
         )
 
     async def get_cart(self, user: UserModel) -> CartResponse:
@@ -138,6 +142,18 @@ class CartService:
                 code="RESTAURANT_CLOSED",
                 details={"restaurant_id": dish.restaurant.id},
             )
+
+        ensure_diet_compatible(
+            diet=user.diet,
+            veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
+            dish_name=dish.name,
+        )
+        ensure_allergen_safe(
+            user_allergens=list(user.allergens or []),
+            dish_allergens=dish.allergens,
+            dish_name=dish.name,
+        )
 
         cart = await self._cart_repo.get_or_create_for_user(user.id, for_update=True)
         await self._session.refresh(cart, attribute_names=["items", "restaurant"])

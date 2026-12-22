@@ -58,6 +58,30 @@ class OrderRepository:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_by_confirmation_id_for_user(
+        self,
+        user_id: UUID,
+        confirmation_id: str,
+    ) -> OrderModel | None:
+        """Find an existing order associated with a consumed confirmation_id."""
+        stmt = select(OrderModel).where(
+            OrderModel.user_id == user_id,
+            OrderModel.confirmation_id == confirmation_id.strip(),
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_latest_for_user(self, user_id: UUID) -> OrderModel | None:
+        """Fetch the most recently placed order owned by the user."""
+        stmt = (
+            select(OrderModel)
+            .where(OrderModel.user_id == user_id)
+            .order_by(OrderModel.placed_at.desc(), OrderModel.id.desc())
+            .limit(1)
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_for_user(
         self,
         user_id: UUID,

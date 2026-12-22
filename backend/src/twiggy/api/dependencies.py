@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from twiggy.application.services import (
     AuthService,
     CartService,
+    ConfirmationService,
     MenuService,
     OrderService,
     RestaurantService,
@@ -69,6 +70,14 @@ def get_order_service(
 ) -> OrderService:
     """Provide an OrderService bound to the current request session."""
     return OrderService(session)
+
+
+def get_confirmation_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ConfirmationService:
+    """Provide a ConfirmationService bound to the current request session."""
+    return ConfirmationService(session, settings)
 
 
 def get_restaurant_service(
