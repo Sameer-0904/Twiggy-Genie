@@ -30,7 +30,7 @@ _HEDGING_OR_EDIT_RE = re.compile(
 )
 
 _ORDER_ACTION_RE = re.compile(
-    r"\b(track|status|where is my order|cancel|cart|view cart|menu|"
+    r"\b(track|status|where is my order|cancel|cart|view cart|menu|remove|clear|empty|"
     r"restaurant|restaurants|biryani|dosa|pizza|pasta|paneer|chicken|prawn|"
     r"curry|rice|noodles|chaat|burger|wrap|salad|thali|soup|idli|vada|upma|"
     r"dessert|cake|brownie|ice cream|kheer|gulab|halwa|sweet|lunch|dinner|"

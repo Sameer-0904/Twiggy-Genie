@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
@@ -37,6 +38,8 @@ async def agent_reason(
         high_value_prompt_shown=bool(state.get("high_value_prompt_shown", False)),
         active_cart=state.get("active_cart"),
         rejected_dish_ids=state.get("rejected_dish_ids") or [],
+        last_restaurant_id=state.get("last_restaurant_id"),
+        recent_catalog_dishes=state.get("recent_catalog_dishes") or [],
     )
 
     prompt_messages: list[BaseMessage] = [
@@ -44,8 +47,18 @@ async def agent_reason(
         *list(state["messages"]),
     ]
 
+    emitter: Callable[[dict[str, Any]], Awaitable[None]] | None = configurable.get("event_emitter")
+
+    async def _emit_token(delta: str) -> None:
+        if emitter is not None:
+            await emitter({"event": "token", "data": {"delta": delta}})
+
     try:
-        ai_msg, model_used = await router.invoke_with_tools(prompt_messages, tools)
+        ai_msg, model_used, streamed_text = await router.stream_with_tools(
+            prompt_messages,
+            tools,
+            on_token=_emit_token if emitter is not None else None,
+        )
     except Exception as exc:
         err_reply = (
             "I'm temporarily unable to reach our recommendation model right now. "
@@ -54,16 +67,19 @@ async def agent_reason(
         return {
             "messages": [AIMessage(content=err_reply)],
             "final_response": f"{err_reply} ({type(exc).__name__})",
+            "streamed_response": False,
         }
 
     inp, out, total = extract_usage_tokens(ai_msg)
+    has_tool_calls = bool(getattr(ai_msg, "tool_calls", None))
     updates: dict[str, Any] = {
         "messages": [ai_msg],
         "model_used": model_used,
         "input_tokens": state.get("input_tokens", 0) + inp,
         "output_tokens": state.get("output_tokens", 0) + out,
         "total_tokens": state.get("total_tokens", 0) + total,
+        "streamed_response": bool(streamed_text and not has_tool_calls),
     }
-    if not getattr(ai_msg, "tool_calls", None):
+    if not has_tool_calls:
         updates["final_response"] = extract_ai_text(ai_msg)
     return updates

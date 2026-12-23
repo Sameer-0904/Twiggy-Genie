@@ -210,3 +210,92 @@ async def test_mcp_invalid_arguments_return_tool_error(mcp_app: FastAPI) -> None
         assert missing_rest.is_error is True
         err = parse_tool_json(missing_rest)["error"]
         assert err["code"] == "RESTAURANT_NOT_FOUND"
+
+        missing_dish = await session.call_tool("add_to_cart", {"action": "add"})
+        assert missing_dish.is_error is True
+        assert parse_tool_json(missing_dish)["error"]["code"] == "VALIDATION_ERROR"
+
+
+async def test_mcp_add_to_cart_set_remove_and_clear(mcp_app: FastAPI) -> None:
+    """add_to_cart supports set, remove, zero-quantity removal, and full cart clear cleanly."""
+    token = await issue_eval_token(
+        mcp_app,
+        diet="nonveg",
+        allergens=[],
+        city="Bengaluru",
+        budget=5000,
+    )
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        open_mcp_session(mcp_app, token) as session,
+    ):
+        # 1. Add two items and set exact quantity on D0001
+        res1 = await session.call_tool("add_to_cart", {"dish_id": "D0001", "quantity": 1})
+        assert res1.is_error is False
+        res_set = await session.call_tool(
+            "add_to_cart",
+            {"dish_id": "D0001", "quantity": 3, "action": "set"},
+        )
+        assert res_set.is_error is False
+        cart_set = parse_tool_json(res_set)
+        assert cart_set["item_count"] == 3
+        assert cart_set["subtotal"] == 343 * 3
+
+        res2 = await session.call_tool("add_to_cart", {"dish_id": "D0002", "quantity": 1})
+        assert res2.is_error is False
+        assert parse_tool_json(res2)["item_count"] == 4
+
+        # 2. Remove D0001 explicitly via action='remove'
+        res_rem = await session.call_tool(
+            "add_to_cart",
+            {"dish_id": "D0001", "action": "remove"},
+        )
+        assert res_rem.is_error is False
+        cart_rem = parse_tool_json(res_rem)
+        assert cart_rem["item_count"] == 1
+        assert [i["dish_id"] for i in cart_rem["items"]] == ["D0002"]
+
+        # 3. Remove D0002 via quantity=0
+        res_zero = await session.call_tool(
+            "add_to_cart",
+            {"dish_id": "D0002", "quantity": 0},
+        )
+        assert res_zero.is_error is False
+        cart_zero = parse_tool_json(res_zero)
+        assert cart_zero["item_count"] == 0
+        assert cart_zero["items"] == []
+        assert cart_zero["restaurant"] is None
+
+        # 4. Re-add D0001, preview, clear cart via action='clear', ensure preview invalidated
+        await session.call_tool("add_to_cart", {"dish_id": "D0001", "quantity": 1})
+        prev_res = await session.call_tool("preview_order", {})
+        assert prev_res.is_error is False
+        conf_id = parse_tool_json(prev_res)["confirmation_id"]
+
+        res_clr = await session.call_tool("add_to_cart", {"action": "clear"})
+        assert res_clr.is_error is False
+        cart_clr = parse_tool_json(res_clr)
+        assert cart_clr["item_count"] == 0
+        assert cart_clr["items"] == []
+
+        stale_place = await session.call_tool("place_order", {"confirmation_id": conf_id})
+        assert stale_place.is_error is True
+
+        # 5. get_menu jain_only + min_spice filters strictly even for a veg user
+        jain_rests = parse_tool_json(
+            await session.call_tool("search_restaurants", {"jain_only": True, "limit": 5})
+        )["restaurants"]
+        assert len(jain_rests) > 0
+        filtered_menu = parse_tool_json(
+            await session.call_tool(
+                "get_menu",
+                {
+                    "restaurant_id": jain_rests[0]["id"],
+                    "jain_only": True,
+                    "min_spice": 3,
+                },
+            )
+        )
+        for dish in filtered_menu["dishes"]:
+            assert dish["jain_friendly"] is True
+            assert dish["spice_level"] >= 3

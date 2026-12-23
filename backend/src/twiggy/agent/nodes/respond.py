@@ -20,7 +20,7 @@ async def respond(
     emitter: Callable[[dict[str, Any]], Awaitable[None]] | None = (
         config.get("configurable", {}).get("event_emitter")
     )
-    if emitter is not None and text:
+    if emitter is not None and text and not bool(state.get("streamed_response", False)):
         words = text.split(" ")
         chunk_size = 6
         for idx in range(0, len(words), chunk_size):

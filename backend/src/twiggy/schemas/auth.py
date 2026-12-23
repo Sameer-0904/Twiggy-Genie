@@ -43,3 +43,5 @@ class AuthenticatedUserResponse(BaseModel):
     allergens: list[str]
     city: str
     default_budget: int | None = None
+    session_token: str | None = None
+    expires_in_seconds: int | None = None

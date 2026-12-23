@@ -26,11 +26,15 @@ class GenieGraphState(TypedDict):
     placed_order: dict[str, Any] | None
     rejected_dish_ids: list[str]
     last_restaurant_id: str | None
+    recent_catalog_dishes: list[dict[str, Any]]
     tool_calls_log: list[dict[str, Any]]
+    recommendations_restaurants: list[dict[str, Any]]
+    recommendations_dishes: list[dict[str, Any]]
     tool_rounds: int
     max_tool_rounds: int
     model_used: str
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    streamed_response: bool
     final_response: str

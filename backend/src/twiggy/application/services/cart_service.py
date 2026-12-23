@@ -252,3 +252,54 @@ class CartService:
         if refreshed is not None:
             await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
         return await self._build_response(user, refreshed)
+
+    async def modify_dish_item(
+        self,
+        user: UserModel,
+        *,
+        dish_id: str | None = None,
+        quantity: int = 1,
+        action: str = "add",
+        replace_restaurant_cart: bool = False,
+    ) -> CartResponse:
+        """Apply an add, set, remove, or clear operation on the user's cart safely."""
+        from twiggy.domain.exceptions import DomainValidationError
+
+        if action == "clear":
+            return await self.clear_cart(user)
+
+        normalized_dish_id = (dish_id or "").strip().upper()
+        if not normalized_dish_id:
+            raise DomainValidationError(
+                "dish_id is required unless action is 'clear'.",
+                details={"action": action},
+            )
+
+        if action == "add" and quantity > 0:
+            return await self.add_item(
+                user,
+                dish_id=normalized_dish_id,
+                quantity=quantity,
+                replace_restaurant_cart=replace_restaurant_cart,
+            )
+
+        cart = await self._cart_repo.get_by_user_id(user.id)
+        item = (
+            await self._cart_repo.find_item_by_dish(cart.id, normalized_dish_id)
+            if cart is not None
+            else None
+        )
+
+        if action == "remove" or quantity == 0:
+            if item is None:
+                raise EntityNotFoundError("CartItem", normalized_dish_id)
+            return await self.update_item_quantity(user, item_id=item.id, quantity=0)
+
+        if item is not None:
+            return await self.update_item_quantity(user, item_id=item.id, quantity=quantity)
+        return await self.add_item(
+            user,
+            dish_id=normalized_dish_id,
+            quantity=quantity,
+            replace_restaurant_cart=replace_restaurant_cart,
+        )

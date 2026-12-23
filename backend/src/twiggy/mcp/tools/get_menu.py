@@ -28,12 +28,16 @@ def register_get_menu(mcp: MCPServer) -> None:
     @mcp.tool(
         name="get_menu",
         description=(
-            "Retrieve a restaurant's menu filtered by budget, spice level, search query, "
-            "and ETA while applying the authenticated user's dietary and allergen safety rules."
+            "Retrieve a restaurant's menu filtered by Jain compatibility, budget, spice level, "
+            "search query, and ETA while applying user dietary and allergen safety rules."
         ),
     )
     async def get_menu(
         restaurant_id: Annotated[str, Field(min_length=1, max_length=16)],
+        jain_only: Annotated[
+            bool | None,
+            Field(description="Set true to return only Jain-friendly dishes."),
+        ] = None,
         max_price: Annotated[int | None, Field(ge=1)] = None,
         min_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
         max_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
@@ -50,11 +54,17 @@ def register_get_menu(mcp: MCPServer) -> None:
             _settings: Settings,
         ) -> MCPGetMenuOutput:
             default_addr = await UserRepository(session).get_default_address(user.id)
+            effective_jain = (
+                bool(jain_only)
+                if jain_only is not None
+                else (user.diet == DietaryPreference.JAIN and not include_incompatible)
+            )
+            effective_diet = DietaryPreference.JAIN if effective_jain else user.diet
             menu_service = MenuService(RestaurantRepository(session), DishRepository(session))
             menu = await menu_service.get_restaurant_menu(
                 restaurant_id,
                 MenuFilterParams(
-                    jain_only=(user.diet == DietaryPreference.JAIN and not include_incompatible),
+                    jain_only=effective_jain,
                     min_spice=min_spice,
                     max_spice=max_spice,
                     max_price=max_price,
@@ -69,7 +79,7 @@ def register_get_menu(mcp: MCPServer) -> None:
             dishes: list[MCPDishResult] = []
             for item in menu.items:
                 reasons = [
-                    *validate_diet_compatibility(user.diet, item.veg_type, item.jain_friendly),
+                    *validate_diet_compatibility(effective_diet, item.veg_type, item.jain_friendly),
                     *validate_allergen_safety(user_allergens, item.allergens),
                 ]
                 is_safe = len(reasons) == 0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from twiggy.agent import GenieGraphState, get_compiled_genie_graph
 from twiggy.agent.mcp_client import MCPToolBridge
+from twiggy.application.services.cart_service import CartService
 from twiggy.config.settings import Settings
 from twiggy.domain.exceptions import EntityNotFoundError
 from twiggy.infrastructure.database.models import (
@@ -22,10 +24,12 @@ from twiggy.infrastructure.database.models import (
 )
 from twiggy.infrastructure.database.repositories import ConversationRepository
 from twiggy.infrastructure.llm import GeminiModelRouter
+from twiggy.mcp.tools.add_to_cart import to_mcp_cart_output
 from twiggy.schemas.genie import (
     ConversationDetailDTO,
     ConversationMessageDTO,
     ConversationSummaryDTO,
+    GenieCatalogRecommendations,
     GenieChatResponse,
     GenieToolCallRecord,
     GenieUsageStats,
@@ -34,13 +38,127 @@ from twiggy.schemas.genie import (
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
 
-def _derive_title(user_message: str) -> str:
-    collapsed = " ".join(user_message.strip().split())
-    if not collapsed:
-        return "New Order Chat"
-    if len(collapsed) <= 72:
-        return collapsed
-    return f"{collapsed[:69]}..."
+_PROMPT_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "any",
+        "budget",
+        "can",
+        "delicious",
+        "dish",
+        "dishes",
+        "eat",
+        "find",
+        "food",
+        "for",
+        "from",
+        "get",
+        "give",
+        "good",
+        "have",
+        "hey",
+        "hi",
+        "i",
+        "im",
+        "in",
+        "is",
+        "looking",
+        "meal",
+        "me",
+        "my",
+        "near",
+        "need",
+        "nice",
+        "of",
+        "option",
+        "options",
+        "or",
+        "order",
+        "pick",
+        "picks",
+        "please",
+        "recommend",
+        "restaurant",
+        "restaurants",
+        "safe",
+        "show",
+        "some",
+        "something",
+        "suggest",
+        "that",
+        "the",
+        "to",
+        "today",
+        "tonight",
+        "under",
+        "want",
+        "with",
+        "within",
+        "you",
+        "your",
+    }
+)
+
+
+def _build_smart_title(
+    *,
+    user_message: str,
+    intent: str,
+    constraints: dict[str, Any],
+    restaurants: list[dict[str, Any]],
+    active_cart: dict[str, Any] | None,
+    placed_order: dict[str, Any] | None,
+    diet: str,
+) -> str:
+    """Build a crisp 2-4 word prompt-driven culinary title deterministically."""
+    _ = restaurants
+    if placed_order and placed_order.get("restaurant_name"):
+        return f"{str(placed_order['restaurant_name'])[:26]} Order"
+    if intent == "track_order":
+        return "Live Order Tracking"
+    if intent == "cancel_order":
+        return "Order Cancellation"
+
+    cuisine = str(constraints.get("cuisine") or "").strip()
+    spice = str(constraints.get("spice_preference") or "").strip()
+    max_total = constraints.get("max_total")
+    lower = user_message.lower()
+
+    if cuisine and max_total:
+        return f"{cuisine} Under ₹{max_total}"[:44]
+    if spice and cuisine:
+        return f"{spice.title()} {cuisine}"[:44]
+    if spice and max_total:
+        diet_word = "Jain" if diet == "jain" else "Veg" if diet == "veg" else ""
+        return f"{spice.title()} {diet_word} ₹{max_total}".replace("  ", " ")[:44]
+
+    if "surprise" in lower:
+        tag = "Spicy " if spice == "spicy" else "Mild " if spice == "mild" else ""
+        diet_word = "Jain " if "jain" in lower else "Veg " if "veg" in lower else ""
+        return f"Chef {tag}{diet_word}Pick".strip()[:44]
+
+    if "jain" in lower:
+        return f"Jain Picks Under ₹{max_total}"[:44] if max_total else "Jain Food Cravings"
+
+    if spice:
+        diet_word = "Veg " if "veg" in lower or diet == "veg" else ""
+        return f"{spice.title()} {diet_word}Cravings".strip()[:44]
+
+    if max_total:
+        return f"Cravings Under ₹{max_total}"[:44]
+
+    raw_words = [w.strip(".,!?\"'₹") for w in user_message.strip().split()]
+    keywords = [w for w in raw_words if w and w.lower() not in _PROMPT_STOPWORDS][:4]
+    if keywords:
+        return " ".join(keywords).title()[:44]
+
+    cart_rest = (active_cart or {}).get("restaurant") or {}
+    if cart_rest.get("name"):
+        return f"{str(cart_rest['name'])[:24]} Cart"
+
+    return "Culinary Cravings"
 
 
 def _build_user_profile(user: UserModel) -> dict[str, Any]:
@@ -111,7 +229,7 @@ class GenieService:
 
         created = ConversationModel(
             user_id=user.id,
-            title=_derive_title(user_message),
+            title="New Order Chat",
             context_state={},
             messages=[],
         )
@@ -144,7 +262,7 @@ class GenieService:
         else:
             conv = ConversationModel(
                 user_id=user.id,
-                title=_derive_title(user_message),
+                title="New Order Chat",
                 context_state={},
                 messages=[],
             )
@@ -152,7 +270,33 @@ class GenieService:
             await active_session.commit()
 
         conv_id = conv.id
+        existing_title = conv.title
+        needs_crunchy_title = existing_title == "New Order Chat"
         ctx = dict(conv.context_state or {})
+        live_cart_resp = await CartService(active_session).get_cart(user)
+        live_cart = to_mcp_cart_output(live_cart_resp, self._settings).model_dump(mode="json")
+        initial_active_cart = live_cart if live_cart.get("items") else None
+
+        pending_conf = ctx.get("pending_confirmation_id")
+        pending_preview = ctx.get("pending_preview")
+        pending_hv = bool(ctx.get("pending_requires_high_value", False))
+        hv_prompt_shown = bool(ctx.get("high_value_prompt_shown", False))
+        cart_stale = not initial_active_cart or (
+            isinstance(pending_preview, dict)
+            and pending_preview.get("cart_version") is not None
+            and int(pending_preview["cart_version"]) != int(live_cart_resp.version)
+        )
+        if pending_conf and cart_stale:
+            pending_conf = None
+            pending_preview = None
+            pending_hv = False
+            hv_prompt_shown = False
+
+        initial_last_rest = (
+            (live_cart.get("restaurant") or {}).get("id")
+            if initial_active_cart
+            else ctx.get("last_restaurant_id")
+        )
         history_messages: list[BaseMessage] = (
             _build_history_messages(conv, user_message)
             if is_existing
@@ -168,25 +312,39 @@ class GenieService:
             "clarification_question": None,
             "user_explicitly_approved": False,
             "high_value_explicitly_approved": False,
-            "high_value_prompt_shown": bool(ctx.get("high_value_prompt_shown", False)),
-            "pending_confirmation_id": ctx.get("pending_confirmation_id"),
-            "pending_requires_high_value": bool(ctx.get("pending_requires_high_value", False)),
-            "pending_preview": ctx.get("pending_preview"),
-            "active_cart": ctx.get("active_cart"),
+            "high_value_prompt_shown": hv_prompt_shown,
+            "pending_confirmation_id": pending_conf,
+            "pending_requires_high_value": pending_hv,
+            "pending_preview": pending_preview,
+            "active_cart": initial_active_cart,
             "placed_order": None,
             "rejected_dish_ids": list(ctx.get("rejected_dish_ids") or []),
-            "last_restaurant_id": ctx.get("last_restaurant_id"),
+            "last_restaurant_id": initial_last_rest,
+            "recent_catalog_dishes": list(ctx.get("recent_catalog_dishes") or []),
             "tool_calls_log": [],
+            "recommendations_restaurants": [],
+            "recommendations_dishes": [],
             "tool_rounds": 0,
             "max_tool_rounds": self._settings.genie_max_tool_rounds,
             "model_used": self._settings.genie_primary_model,
             "input_tokens": 0,
             "output_tokens": 0,
             "total_tokens": 0,
+            "streamed_response": False,
             "final_response": "",
         }
 
         started = time.perf_counter()
+        title_task: asyncio.Task[str | None] | None = None
+        if needs_crunchy_title:
+            title_task = asyncio.create_task(
+                self._llm_router.generate_short_title(
+                    user_message=user_message,
+                    diet=user.diet.value,
+                    city=user.city,
+                )
+            )
+
         async with MCPToolBridge.connect(
             bearer_token=bearer_token,
             settings=self._settings,
@@ -203,6 +361,13 @@ class GenieService:
                 }
             }
             final_state = await graph.ainvoke(initial_state, config=run_config)
+
+        gemini_title: str | None = None
+        if title_task is not None:
+            try:
+                gemini_title = await title_task
+            except Exception:
+                gemini_title = None
 
         latency_ms = max(1, int((time.perf_counter() - started) * 1000))
         tool_records = [
@@ -221,8 +386,26 @@ class GenieService:
             latency_ms=latency_ms,
         )
 
+        recommendations = GenieCatalogRecommendations(
+            restaurants=list(final_state.get("recommendations_restaurants") or []),
+            dishes=list(final_state.get("recommendations_dishes") or []),
+        )
+
+        final_title = existing_title
+        if needs_crunchy_title and not bool(final_state.get("needs_clarification", False)):
+            final_title = gemini_title or _build_smart_title(
+                user_message=user_message,
+                intent=str(final_state.get("intent") or ""),
+                constraints=dict(final_state.get("extracted_constraints") or {}),
+                restaurants=recommendations.restaurants,
+                active_cart=final_state.get("active_cart"),
+                placed_order=final_state.get("placed_order"),
+                diet=user.diet.value,
+            )
+
         response = GenieChatResponse(
             conversation_id=conv_id,
+            conversation_title=final_title,
             message=final_text,
             clarification_required=bool(final_state.get("needs_clarification", False)),
             confirmation_required=bool(pending_conf and not final_state.get("placed_order")),
@@ -233,6 +416,7 @@ class GenieService:
             cart=final_state.get("active_cart"),
             order=final_state.get("placed_order"),
             tool_calls=tool_records,
+            recommendations=recommendations,
             usage=usage,
         )
 
@@ -240,6 +424,7 @@ class GenieService:
         conv_to_save = await repo.get_for_user(user.id, conv_id)
         if conv_to_save is None:
             raise EntityNotFoundError("Conversation", str(conv_id))
+        conv_to_save.title = final_title
         conv_to_save.context_state = {
             "extracted_constraints": dict(final_state.get("extracted_constraints") or {}),
             "pending_confirmation_id": pending_conf,
@@ -249,6 +434,7 @@ class GenieService:
             "active_cart": final_state.get("active_cart"),
             "rejected_dish_ids": list(final_state.get("rejected_dish_ids") or []),
             "last_restaurant_id": final_state.get("last_restaurant_id"),
+            "recent_catalog_dishes": list(final_state.get("recent_catalog_dishes") or [])[:25],
         }
 
         ts_user = datetime.now(UTC)
@@ -274,6 +460,7 @@ class GenieService:
                     "clarification_required": response.clarification_required,
                     "confirmation_required": response.confirmation_required,
                     "pending_confirmation_id": pending_conf,
+                    "recommendations": recommendations.model_dump(mode="json"),
                 },
                 created_at=ts_assistant,
             )
@@ -304,7 +491,19 @@ class GenieService:
             id=conv.id,
             title=conv.title,
             context_state=dict(conv.context_state or {}),
-            messages=[ConversationMessageDTO.model_validate(m) for m in conv.messages],
+            messages=[
+                ConversationMessageDTO(
+                    id=m.id,
+                    role=m.role,
+                    content=m.content,
+                    tool_calls=list(m.tool_calls or []),
+                    recommendations=GenieCatalogRecommendations.model_validate(
+                        (m.meta or {}).get("recommendations") or {}
+                    ),
+                    created_at=m.created_at,
+                )
+                for m in conv.messages
+            ],
             created_at=conv.created_at,
             updated_at=conv.updated_at,
         )

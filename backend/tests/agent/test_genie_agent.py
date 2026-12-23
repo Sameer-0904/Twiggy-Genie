@@ -3,14 +3,20 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.tools import BaseTool
 from pydantic import PrivateAttr
 from sqlalchemy import select
@@ -224,6 +230,11 @@ async def test_genie_discovery_preview_and_explicit_confirm_order(
         assert d1["order"] is None
         assert d1["usage"]["tool_calls_count"] == 5
         assert d1["usage"]["total_tokens"] > 0
+        assert len(d1["recommendations"]["restaurants"]) >= 1
+        assert len(d1["recommendations"]["dishes"]) >= 1
+        assert d1["conversation_title"] != "New Order Chat"
+        assert len(d1["conversation_title"].split()) <= 5
+        assert d1["conversation_title"] not in d1["message"]
 
         # No order must exist yet before explicit user confirmation
         orders_before = (await seeded_session.execute(select(OrderModel))).scalars().all()
@@ -251,6 +262,7 @@ async def test_genie_discovery_preview_and_explicit_confirm_order(
         assert detail_resp.status_code == 200
         msgs = detail_resp.json()["messages"]
         assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant"]
+        assert len(msgs[1]["recommendations"]["dishes"]) >= 1
 
 
 async def test_genie_multi_turn_make_it_two_and_swap_less_spicy(
@@ -711,3 +723,214 @@ async def test_genie_track_cancel_sse_and_cross_user_isolation(
             await client.get(f"/api/v1/genie/conversations/{conv_id}", headers=headers_a)
         ).status_code == 404
         _ = order_id
+
+
+async def test_genie_hydrates_manual_cart_and_clears_via_mcp(
+    mcp_app: FastAPI,
+    seeded_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    """Manually added UI cart items are visible to Genie and can be cleared via /mcp."""
+    token = await issue_eval_token(mcp_app, diet="veg", allergens=["peanut"], city="Bengaluru")
+    headers = {"Authorization": f"Bearer {token}"}
+    safe_dishes = await _find_safe_veg_r001_dishes(seeded_session)
+    dish_a, dish_b = safe_dishes[0], safe_dishes[1]
+
+    seen_prompts: list[str] = []
+
+    def _responder(messages: list[BaseMessage], step: int) -> AIMessage:
+        if isinstance(messages[0], SystemMessage):
+            seen_prompts.append(str(messages[0].content))
+        if step == 1:
+            return _ai_tool("c1", "add_to_cart", {"action": "clear"})
+        payloads = _tool_payload_by_index(messages)
+        assert payloads[-1]["item_count"] == 0
+        return _ai_text("I've cleared both dishes from your cart.")
+
+    _install_scripted_router(mcp_app, test_settings, _responder)
+
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        AsyncClient(transport=ASGITransport(app=mcp_app), base_url="http://testserver") as client,
+    ):
+        assert (
+            await client.post(
+                "/api/v1/carts/items",
+                headers=headers,
+                json={"dish_id": dish_a.id, "quantity": 1},
+            )
+        ).status_code == 200
+        assert (
+            await client.post(
+                "/api/v1/carts/items",
+                headers=headers,
+                json={"dish_id": dish_b.id, "quantity": 1},
+            )
+        ).status_code == 200
+
+        sse_resp = await client.post(
+            "/api/v1/genie/chat",
+            headers=headers,
+            json={"message": "Remove both the dishes I don't want to order anything"},
+        )
+        assert sse_resp.status_code == 200
+        frames = _parse_sse_frames(sse_resp.text)
+        tool_names = [
+            data["tool_name"] for name, data in frames if name == "tool_call_started"
+        ]
+        assert tool_names == ["add_to_cart"]
+        cart_events = [data["cart"] for name, data in frames if name == "cart_updated"]
+        assert cart_events[-1]["item_count"] == 0
+        assert seen_prompts and dish_a.id in seen_prompts[0] and dish_b.id in seen_prompts[0]
+
+        cur_cart = await client.get("/api/v1/carts/current", headers=headers)
+        assert cur_cart.status_code == 200
+        assert cur_cart.json()["items"] == []
+
+
+async def test_genie_persists_recent_dishes_without_researching(
+    mcp_app: FastAPI,
+    seeded_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    """Turn 2 dish add reads persisted dish_id context without repeating search_restaurants."""
+    token = await issue_eval_token(mcp_app, diet="veg", allergens=["peanut"], city="Bengaluru")
+    headers = {"Authorization": f"Bearer {token}"}
+    safe_dishes = await _find_safe_veg_r001_dishes(seeded_session)
+    chosen = next(d for d in safe_dishes if d.price <= 280)
+
+    turn2_prompts: list[str] = []
+
+    def _responder(messages: list[BaseMessage], step: int) -> AIMessage:
+        if step == 1:
+            return _ai_tool("c1", "get_menu", {"restaurant_id": "R001"})
+        if step == 2:
+            return _ai_text(f"Found {chosen.name} at ₹{chosen.price}.")
+        if step == 3:
+            if isinstance(messages[0], SystemMessage):
+                turn2_prompts.append(str(messages[0].content))
+            return _ai_tool("c2", "add_to_cart", {"dish_id": chosen.id, "quantity": 1})
+        return _ai_text(f"Added {chosen.name} directly to your cart.")
+
+    _install_scripted_router(mcp_app, test_settings, _responder)
+
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        AsyncClient(transport=ASGITransport(app=mcp_app), base_url="http://testserver") as client,
+    ):
+        t1 = await client.post(
+            "/api/v1/genie/chat/sync",
+            headers=headers,
+            json={"message": "Show me menu for R001"},
+        )
+        assert t1.status_code == 200
+        conv_id = t1.json()["conversation_id"]
+
+        t2 = await client.post(
+            "/api/v1/genie/chat/sync",
+            headers=headers,
+            json={"conversation_id": conv_id, "message": f"Add {chosen.name}"},
+        )
+        assert t2.status_code == 200
+        t2_tools = [t["tool_name"] for t in t2.json()["tool_calls"]]
+        assert t2_tools == ["add_to_cart"]
+        assert t2.json()["cart"]["item_count"] == 1
+        assert turn2_prompts
+        assert "Active/last restaurant_id: R001" in turn2_prompts[0]
+        assert f"{chosen.id}: {chosen.name}" in turn2_prompts[0]
+
+
+async def test_genie_streams_incremental_tokens_without_duplicate_respond(
+    mcp_app: FastAPI,
+    test_settings: Settings,
+) -> None:
+    """Gemini astream token deltas stream incrementally and are not duplicated in respond."""
+
+    class StreamingScriptedModel(ScriptedGeminiChatModel):
+        async def _astream(
+            self,
+            messages: list[BaseMessage],
+            stop: list[str] | None = None,
+            run_manager: Any = None,
+            **kwargs: Any,
+        ) -> AsyncIterator[ChatGenerationChunk]:
+            _ = (messages, stop, run_manager, kwargs)
+            for piece in ("Fresh ", "biryani ", "ready!"):
+                yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
+
+    model = StreamingScriptedModel(lambda _msgs, _step: _ai_text("unused"))
+    mcp_app.dependency_overrides[get_llm_router] = lambda: GeminiModelRouter(
+        test_settings, override_model=model
+    )
+    token = await issue_eval_token(mcp_app, diet="veg", allergens=[], city="Bengaluru")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        AsyncClient(transport=ASGITransport(app=mcp_app), base_url="http://testserver") as client,
+    ):
+        sse_resp = await client.post(
+            "/api/v1/genie/chat",
+            headers=headers,
+            json={"message": "Recommend biryani near me"},
+        )
+        assert sse_resp.status_code == 200
+        frames = _parse_sse_frames(sse_resp.text)
+        token_deltas = [data["delta"] for name, data in frames if name == "token"]
+        assert token_deltas == ["Fresh ", "biryani ", "ready!"]
+        assert frames[-1][0] == "done"
+        assert frames[-1][1]["message"] == "Fresh biryani ready!"
+
+
+async def test_genie_jain_plus_spicy_enforces_strict_filters(
+    mcp_app: FastAPI,
+    seeded_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    """Asking for jain + spicy strictly returns Jain-friendly spicy dishes for veg users."""
+    matching_row = (
+        await seeded_session.execute(
+            select(DishModel)
+            .where(
+                DishModel.jain_friendly.is_(True),
+                DishModel.spice_level >= 3,
+                DishModel.veg_type == VegType.VEG,
+            )
+            .limit(1)
+        )
+    ).scalar_one()
+    target_rest = matching_row.restaurant_id
+
+    def _responder(messages: list[BaseMessage], step: int) -> AIMessage:
+        _ = messages
+        # Deliberately omit jain_only & min_spice to verify backend enforces extracted constraints.
+        if step == 1:
+            return _ai_tool("j1", "search_restaurants", {"city": "Bengaluru"})
+        if step == 2:
+            return _ai_tool("j2", "get_menu", {"restaurant_id": target_rest})
+        return _ai_text("Here are your spicy Jain-friendly options.")
+
+    _install_scripted_router(mcp_app, test_settings, _responder)
+    token = await issue_eval_token(mcp_app, diet="veg", allergens=[], city="Bengaluru")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        AsyncClient(transport=ASGITransport(app=mcp_app), base_url="http://testserver") as client,
+    ):
+        resp = await client.post(
+            "/api/v1/genie/chat/sync",
+            headers=headers,
+            json={"message": "Find something jain + spicy under ₹500"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        dishes = body["recommendations"]["dishes"]
+        assert len(dishes) >= 1
+        assert all(d["jain_friendly"] is True for d in dishes)
+        assert all(d["spice_level"] >= 3 for d in dishes)
+        search_call = next(t for t in body["tool_calls"] if t["tool_name"] == "search_restaurants")
+        menu_call = next(t for t in body["tool_calls"] if t["tool_name"] == "get_menu")
+        assert search_call["arguments"]["jain_only"] is True
+        assert menu_call["arguments"]["jain_only"] is True
+        assert menu_call["arguments"]["min_spice"] == 3

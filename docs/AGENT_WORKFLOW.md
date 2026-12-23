@@ -95,6 +95,7 @@ Pass the returned `conversation_id` on subsequent turns to maintain cart/preview
 | `tool_call_started` | `{"tool_call_id": "...", "tool_name": "search_restaurants", "arguments": {...}}` |
 | `tool_call_completed` | `{"tool_call_id": "...", "tool_name": "search_restaurants", "summary": "...", "duration_ms": 18}` |
 | `tool_call_failed` | `{"tool_call_id": "...", "tool_name": "add_to_cart", "error_code": "ALLERGEN_CONFLICT", "message": "..."}` |
+| `catalog_results` | `{"source_tool": "search_restaurants" \| "get_menu", "restaurants": [...], "dishes": [...]}` |
 | `clarification_required` | `{"question": "What cuisine, dish, or flavour...?"}` |
 | `cart_updated` | `{"cart": { ... }}` (or `null` after order placement) |
 | `confirmation_required` | `{"preview": { "confirmation_id": "CONF-...", ... }, "requires_high_value_confirmation": false}` |

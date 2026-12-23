@@ -37,10 +37,18 @@ class GenieUsageStats(BaseModel):
     latency_ms: int = 0
 
 
+class GenieCatalogRecommendations(BaseModel):
+    """Structured restaurant and dish cards discovered via MCP tools during a turn."""
+
+    restaurants: list[dict[str, Any]] = Field(default_factory=list)
+    dishes: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class GenieChatResponse(BaseModel):
     """Complete Genie turn outcome returned by sync chat and final SSE event."""
 
     conversation_id: UUID
+    conversation_title: str = "New Order Chat"
     message: str
     clarification_required: bool = False
     confirmation_required: bool = False
@@ -49,6 +57,9 @@ class GenieChatResponse(BaseModel):
     cart: dict[str, Any] | None = None
     order: dict[str, Any] | None = None
     tool_calls: list[GenieToolCallRecord] = Field(default_factory=list)
+    recommendations: GenieCatalogRecommendations = Field(
+        default_factory=GenieCatalogRecommendations
+    )
     usage: GenieUsageStats
 
 
@@ -61,6 +72,9 @@ class ConversationMessageDTO(BaseModel):
     role: str
     content: str
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    recommendations: GenieCatalogRecommendations = Field(
+        default_factory=GenieCatalogRecommendations
+    )
     created_at: datetime
 
 

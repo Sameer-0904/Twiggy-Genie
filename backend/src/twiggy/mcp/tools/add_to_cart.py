@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
@@ -45,13 +45,34 @@ def register_add_to_cart(mcp: MCPServer) -> None:
     @mcp.tool(
         name="add_to_cart",
         description=(
-            "Add a dish to the authenticated user's cart. Enforces open restaurant status, "
+            "Modify the authenticated user's cart: add a dish (action='add'), set an exact "
+            "quantity (action='set'), remove one dish (action='remove' or quantity=0), or "
+            "empty the cart completely (action='clear'). Enforces open restaurant status, "
             "dietary/Jain compatibility, allergen safety, and single-restaurant cart rules."
         ),
     )
     async def add_to_cart(
-        dish_id: Annotated[str, Field(min_length=1, max_length=16)],
-        quantity: Annotated[int, Field(ge=1, le=20)] = 1,
+        dish_id: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=16,
+                description="Dish ID to add, update, or remove (omit when action='clear').",
+            ),
+        ] = None,
+        quantity: Annotated[
+            int,
+            Field(ge=0, le=20, description="Quantity to add or set; 0 removes the dish."),
+        ] = 1,
+        action: Annotated[
+            Literal["add", "set", "remove", "clear"],
+            Field(
+                description=(
+                    "Cart operation: 'add' increments quantity, 'set' sets exact quantity, "
+                    "'remove' deletes dish_id, 'clear' empties the entire cart."
+                )
+            ),
+        ] = "add",
         replace_restaurant_cart: Annotated[
             bool,
             Field(description="Set true to clear an existing cart from another restaurant."),
@@ -62,10 +83,11 @@ def register_add_to_cart(mcp: MCPServer) -> None:
             user: UserModel,
             settings: Settings,
         ) -> MCPCartOutput:
-            cart = await CartService(session).add_item(
+            cart = await CartService(session).modify_dish_item(
                 user,
                 dish_id=dish_id,
                 quantity=quantity,
+                action=action,
                 replace_restaurant_cart=replace_restaurant_cart,
             )
             return to_mcp_cart_output(cart, settings)

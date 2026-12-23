@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Security & Supabase Google OAuth
     jwt_secret_key: str = "dev-only-insecure-secret-change-before-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 1440
+    access_token_expire_minutes: int = 4320
     eval_token_expire_minutes: int = 1440
     supabase_url: str = ""
     supabase_publishable_key: str = ""

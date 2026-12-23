@@ -93,6 +93,9 @@ async def execute_mcp_tools(
 
     tool_messages: list[ToolMessage] = []
     tool_logs = list(state.get("tool_calls_log") or [])
+    rec_restaurants = list(state.get("recommendations_restaurants") or [])
+    rec_dishes = list(state.get("recommendations_dishes") or [])
+    recent_dishes = list(state.get("recent_catalog_dishes") or [])
     rejected_dishes = list(state.get("rejected_dish_ids") or [])
 
     pending_conf = state.get("pending_confirmation_id")
@@ -108,6 +111,26 @@ async def execute_mcp_tools(
         tool_name = str(call.get("name") or "")
         raw_args = dict(call.get("args") or {})
         cleaned_args = {k: v for k, v in raw_args.items() if v is not None}
+
+        # Deterministically enforce extracted turn dietary/spice preferences on discovery tools.
+        constraints = state.get("extracted_constraints") or {}
+        if tool_name == "search_restaurants":
+            if constraints.get("jain_only") and "jain_only" not in cleaned_args:
+                cleaned_args["jain_only"] = True
+            if constraints.get("veg_only") and "veg_only" not in cleaned_args:
+                cleaned_args["veg_only"] = True
+        elif tool_name == "get_menu":
+            if constraints.get("jain_only") and "jain_only" not in cleaned_args:
+                cleaned_args["jain_only"] = True
+            if (
+                not cleaned_args.get("query")
+                and "min_spice" not in cleaned_args
+                and "max_spice" not in cleaned_args
+            ):
+                if constraints.get("min_spice") is not None:
+                    cleaned_args["min_spice"] = int(constraints["min_spice"])
+                elif constraints.get("max_spice") is not None:
+                    cleaned_args["max_spice"] = int(constraints["max_spice"])
 
         if emitter is not None:
             await emitter(
@@ -180,7 +203,11 @@ async def execute_mcp_tools(
         )
 
         if outcome.is_error:
-            if tool_name == "add_to_cart" and cleaned_args.get("dish_id"):
+            if (
+                tool_name == "add_to_cart"
+                and cleaned_args.get("dish_id")
+                and str(cleaned_args.get("action") or "add") == "add"
+            ):
                 dish_id = str(cleaned_args["dish_id"])
                 if dish_id not in rejected_dishes:
                     rejected_dishes.append(dish_id)
@@ -210,10 +237,92 @@ async def execute_mcp_tools(
                     }
                 )
             payload = outcome.payload
-            if tool_name == "get_menu":
-                rest_id = (payload.get("restaurant") or {}).get("id")
+            if tool_name == "search_restaurants":
+                batch_rests = [
+                    dict(r) for r in (payload.get("restaurants") or []) if isinstance(r, dict)
+                ][:6]
+                seen_r = {str(r.get("id")) for r in rec_restaurants}
+                for rest_item in batch_rests:
+                    if str(rest_item.get("id")) not in seen_r:
+                        rec_restaurants.append(rest_item)
+                        seen_r.add(str(rest_item.get("id")))
+                if emitter is not None and batch_rests:
+                    await emitter(
+                        {
+                            "event": "catalog_results",
+                            "data": {
+                                "source_tool": "search_restaurants",
+                                "restaurants": batch_rests,
+                                "dishes": [],
+                            },
+                        }
+                    )
+            elif tool_name == "get_menu":
+                rest_obj = payload.get("restaurant") or {}
+                rest_id = rest_obj.get("id")
+                rest_name = str(rest_obj.get("name") or "")
+                rest_cuisine = str(rest_obj.get("cuisine") or "")
                 if rest_id:
                     last_restaurant_id = str(rest_id)
+                require_jain = bool(constraints.get("jain_only") or cleaned_args.get("jain_only"))
+                req_min_spice = cleaned_args.get("min_spice")
+                req_max_spice = cleaned_args.get("max_spice")
+                safe_dishes: list[dict[str, Any]] = []
+                compact_menu: list[dict[str, Any]] = []
+                for raw_d in payload.get("dishes") or []:
+                    if not isinstance(raw_d, dict):
+                        continue
+                    if not raw_d.get("is_compatible_with_profile", True):
+                        continue
+                    if require_jain and not bool(raw_d.get("jain_friendly", False)):
+                        continue
+                    spice_val = int(raw_d.get("spice_level") or 0)
+                    if req_min_spice is not None and spice_val < int(req_min_spice):
+                        continue
+                    if req_max_spice is not None and spice_val > int(req_max_spice):
+                        continue
+                    enriched = dict(raw_d)
+                    if rest_name:
+                        enriched["restaurant_name"] = rest_name
+                    if rest_cuisine:
+                        enriched["cuisine"] = rest_cuisine
+                    if len(safe_dishes) < 8:
+                        safe_dishes.append(enriched)
+                    if len(compact_menu) < 25:
+                        compact_menu.append(
+                            {
+                                "id": raw_d.get("id"),
+                                "name": raw_d.get("name"),
+                                "price": raw_d.get("price"),
+                                "spice_level": raw_d.get("spice_level"),
+                                "jain_friendly": bool(raw_d.get("jain_friendly", False)),
+                                "restaurant_id": str(rest_id or ""),
+                                "restaurant_name": rest_name,
+                            }
+                        )
+                    if len(safe_dishes) >= 8 and len(compact_menu) >= 25:
+                        break
+                seen_recent = {str(d.get("id")) for d in compact_menu}
+                recent_dishes = [
+                    *compact_menu,
+                    *(d for d in recent_dishes if str(d.get("id")) not in seen_recent),
+                ][:25]
+                seen_d = {str(d.get("id")) for d in rec_dishes}
+                for d_item in safe_dishes:
+                    if str(d_item.get("id")) not in seen_d:
+                        rec_dishes.append(d_item)
+                        seen_d.add(str(d_item.get("id")))
+                if emitter is not None and safe_dishes:
+                    await emitter(
+                        {
+                            "event": "catalog_results",
+                            "data": {
+                                "source_tool": "get_menu",
+                                "restaurants": [dict(rest_obj)] if rest_obj else [],
+                                "dishes": safe_dishes,
+                            },
+                        }
+                    )
             elif tool_name in ("add_to_cart", "view_cart"):
                 active_cart = payload
                 rest_id = (payload.get("restaurant") or {}).get("id")
@@ -259,6 +368,8 @@ async def execute_mcp_tools(
     return {
         "messages": tool_messages,
         "tool_calls_log": tool_logs,
+        "recommendations_restaurants": rec_restaurants[:6],
+        "recommendations_dishes": rec_dishes[:12],
         "tool_rounds": state.get("tool_rounds", 0) + 1,
         "rejected_dish_ids": rejected_dishes,
         "pending_confirmation_id": pending_conf,
@@ -268,4 +379,5 @@ async def execute_mcp_tools(
         "active_cart": active_cart,
         "placed_order": placed_order,
         "last_restaurant_id": last_restaurant_id,
+        "recent_catalog_dishes": recent_dishes,
     }

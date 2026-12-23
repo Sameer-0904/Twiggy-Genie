@@ -173,8 +173,24 @@ class AuthService:
         )
         return user, token
 
+    def issue_session_token(self, user: UserModel) -> tuple[str, int]:
+        """Issue a multi-day Twiggy bearer JWT for web and MCP sessions."""
+        ttl_minutes = max(1, int(self._settings.access_token_expire_minutes))
+        token = issue_twiggy_access_token(
+            user.id,
+            is_eval=user.is_eval_user,
+            expires_minutes=ttl_minutes,
+            settings=self._settings,
+        )
+        return token, ttl_minutes * 60
+
     @staticmethod
-    def to_auth_response(user: UserModel) -> AuthenticatedUserResponse:
+    def to_auth_response(
+        user: UserModel,
+        *,
+        session_token: str | None = None,
+        expires_in_seconds: int | None = None,
+    ) -> AuthenticatedUserResponse:
         """Convert UserModel to AuthenticatedUserResponse DTO."""
         return AuthenticatedUserResponse(
             id=user.id,
@@ -187,4 +203,6 @@ class AuthService:
             allergens=list(user.allergens or []),
             city=user.city,
             default_budget=user.default_budget,
+            session_token=session_token,
+            expires_in_seconds=expires_in_seconds,
         )

@@ -39,9 +39,15 @@ async def get_google_oauth_url(
 )
 async def sync_oauth_session(
     current_user: Annotated[UserModel, Depends(get_current_user)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> AuthenticatedUserResponse:
-    """Verify the Bearer JWT, provision the Google user if new, and return user identity."""
-    return AuthService.to_auth_response(current_user)
+    """Verify the Google JWT once and return a multi-day Twiggy session token."""
+    token, expires_in_seconds = auth_service.issue_session_token(current_user)
+    return AuthService.to_auth_response(
+        current_user,
+        session_token=token,
+        expires_in_seconds=expires_in_seconds,
+    )
 
 
 @router.get(

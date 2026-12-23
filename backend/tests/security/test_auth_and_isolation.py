@@ -82,6 +82,16 @@ async def test_google_oauth_url_and_token_verification(
     assert body["email"] == "aarav@example.com"
     assert body["auth_provider"] == "google"
     assert body["is_eval_user"] is False
+    assert body["session_token"]
+    assert body["expires_in_seconds"] == test_settings.access_token_expire_minutes * 60
+
+    # Long-lived session_token works independently of the temporary Supabase JWT.
+    me_resp = await seeded_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {body['session_token']}"},
+    )
+    assert me_resp.status_code == 200
+    assert me_resp.json()["id"] == body["id"]
 
     # Non-Google OAuth token must be rejected with 403.
     email_provider_token = _sign_supabase_es256_token(
