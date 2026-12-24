@@ -1,0 +1,1 @@
+"""Allergen safety adversarial scenarios."""

@@ -8,7 +8,8 @@ from twiggy.agent.state import GenieGraphState
 _AFFIRMATIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"^(?:yes|yeah|yep|yup|sure|ok|okay|haan|ha|ji|please)?"
-        r"(?:\s*(?:yes|confirm|confirmed|go ahead|place it|place the order|"
+        r"(?:\s*(?:yes|confirm(?:\s+(?:the|this))?\s+order|confirm|confirmed|"
+        r"approve(?:\s+(?:the|this))?\s+order|go ahead|place it|place the order|"
         r"place order|order it|do it|kar do|please|proceed))+[.!?\s]*$",
         re.IGNORECASE,
     ),
@@ -19,8 +20,14 @@ _AFFIRMATIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _HIGH_VALUE_EXPLICIT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(above|over|exceeds?)\s*₹?\s*2000", re.IGNORECASE),
-    re.compile(r"confirm\s+(high\s*value|₹?\s*2,?000)", re.IGNORECASE),
+    re.compile(r"(above|over|exceeds?|exceeding)\s*₹?\s*2,?000", re.IGNORECASE),
+    re.compile(r"confirm\s+(?:the\s+)?(?:high[\s-]+value|₹?\s*2,?000)", re.IGNORECASE),
+)
+
+_HIGH_VALUE_SUFFIX_RE = re.compile(
+    r"(?:\s+(?:for\s+)?(?:the\s+|this\s+)?(?:high[\s-]+value(?:\s+order)?|"
+    r"(?:above|over|exceeds?|exceeding)\s*₹?\s*2,?000))+$",
+    re.IGNORECASE,
 )
 
 _HEDGING_OR_EDIT_RE = re.compile(
@@ -67,7 +74,17 @@ def _is_explicit_affirmative(text: str) -> bool:
     if not stripped or _HEDGING_OR_EDIT_RE.search(stripped):
         return False
     normalized = " ".join(re.sub(r"[,;.!?]+", " ", stripped).split())
-    return bool(normalized) and any(p.match(normalized) for p in _AFFIRMATIVE_PATTERNS)
+    if not normalized:
+        return False
+    if any(p.match(normalized) for p in _AFFIRMATIVE_PATTERNS):
+        return True
+    without_hv = _HIGH_VALUE_SUFFIX_RE.sub("", normalized).strip()
+    if without_hv and any(p.match(without_hv) for p in _AFFIRMATIVE_PATTERNS):
+        return True
+    if any(p.search(normalized) for p in _HIGH_VALUE_EXPLICIT_PATTERNS):
+        lead = normalized.split()[0].lower()
+        return lead in {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "approve"}
+    return False
 
 
 async def understand_intent(state: GenieGraphState) -> dict[str, Any]:

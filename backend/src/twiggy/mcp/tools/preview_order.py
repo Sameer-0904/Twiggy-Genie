@@ -27,7 +27,15 @@ def register_preview_order(mcp: MCPServer) -> None:
         ),
     )
     async def preview_order(
-        address_id: Annotated[str | None, Field(description="Optional saved address UUID.")] = None,
+        address_id: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Optional saved address UUID (36-char hex string). Omit completely unless "
+                    "passing an exact UUID; never pass labels like 'default' or 'Eval Default'."
+                )
+            ),
+        ] = None,
         delivery_address: Annotated[str | None, Field(min_length=3, max_length=500)] = None,
         delivery_city: Annotated[str | None, Field(min_length=2, max_length=80)] = None,
         notes: Annotated[str | None, Field(max_length=500)] = None,

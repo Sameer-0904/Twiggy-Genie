@@ -142,7 +142,8 @@ def build_system_prompt(
    - Never tell the user an item was removed or the cart was cleared unless `add_to_cart` succeeded.
 5. Always complete this exact checkout sequence:
    a) Select and add dishes via `add_to_cart`.
-   b) Call `view_cart` and `preview_order` to obtain a `confirmation_id`.
+   b) Call `view_cart` and `preview_order` to obtain a `confirmation_id` (omit `address_id` in
+      `preview_order` unless supplying an exact 36-char UUID; never pass 'Eval Default').
    c) Show the full itemized order summary (restaurant, dishes, quantities, subtotal, delivery
       fee, taxes, total, ETA) and explicitly ask the user to confirm.
    d) Only call `place_order` after an unambiguous affirmative reply ("yes", "confirm", "go ahead").
