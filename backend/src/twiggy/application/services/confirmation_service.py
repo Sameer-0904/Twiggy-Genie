@@ -205,6 +205,21 @@ class ConfirmationService:
             await self._session.refresh(cart, attribute_names=["items", "restaurant"])
 
         now = datetime.now(UTC)
+        recalculated_total: int | None = None
+        if cart is not None and cart.items and cart.restaurant is not None:
+            delivery_est = DeliveryService.estimate_for_restaurant(
+                restaurant_lat=cart.restaurant.lat,
+                restaurant_lng=cart.restaurant.lng,
+                restaurant_city=cart.restaurant.city,
+                user_lat=confirmation.delivery_lat,
+                user_lng=confirmation.delivery_lng,
+            )
+            current_subtotal = sum(item.dish.price * item.quantity for item in cart.items)
+            recalculated_total = calculate_order_pricing(
+                current_subtotal,
+                distance_km=delivery_est.distance_km,
+            ).total_amount
+
         validate_confirmation_for_checkout(
             confirmation=confirmation,
             user=user,
@@ -212,6 +227,7 @@ class ConfirmationService:
             high_value_confirmed=payload.high_value_confirmed,
             high_value_threshold=self._settings.high_value_threshold_inr,
             now=now,
+            recalculated_total_amount=recalculated_total,
         )
         assert cart is not None
 

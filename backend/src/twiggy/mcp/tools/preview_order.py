@@ -53,16 +53,23 @@ def register_preview_order(mcp: MCPServer) -> None:
                     notes=notes,
                 ),
             )
+            budget_note = (
+                f" Note: total ₹{preview.total_amount} exceeds your saved ₹{user.default_budget} "
+                "budget preference."
+                if preview.budget_exceeded and user.default_budget is not None
+                else ""
+            )
             if preview.requires_high_value_confirmation:
                 note = (
                     f"Order total ₹{preview.total_amount} exceeds "
                     f"₹{settings.high_value_threshold_inr}. Confirm explicitly with the user "
                     "and pass high_value_confirmed=true to place_order."
+                    f"{budget_note}"
                 )
             else:
                 note = (
                     "Present this summary to the user and obtain explicit confirmation "
-                    "before calling place_order."
+                    f"before calling place_order.{budget_note}"
                 )
             return MCPPreviewOrderOutput(
                 confirmation_id=preview.confirmation_id,

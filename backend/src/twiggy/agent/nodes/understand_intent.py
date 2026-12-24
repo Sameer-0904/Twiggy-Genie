@@ -24,18 +24,29 @@ _HIGH_VALUE_EXPLICIT_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _HEDGING_OR_EDIT_RE = re.compile(
-    r"\b(maybe|perhaps|not sure|hmm+|wait|hold on|let me think|actually|"
-    r"instead|swap|change|cancel|no|nah|don't|do not|make it|add|remove)\b",
+    r"\b(maybe|perhaps|not sure|probably|guess|think|if|unless|hmm+|wait|hold on|"
+    r"let me think|actually|instead|swap|change|cancel|no|nah|don't|do not|"
+    r"make it|add|remove|modify|edit|less|more)\b",
     re.IGNORECASE,
 )
 
 _ORDER_ACTION_RE = re.compile(
     r"\b(track|status|where is my order|cancel|cart|view cart|menu|remove|clear|empty|"
-    r"restaurant|restaurants|biryani|dosa|pizza|pasta|paneer|chicken|prawn|"
+    r"address|delivery|location|profile|allergies|diet|restaurant|restaurants|"
+    r"biryani|dosa|pizza|pasta|paneer|chicken|prawn|"
     r"curry|rice|noodles|chaat|burger|wrap|salad|thali|soup|idli|vada|upma|"
     r"dessert|cake|brownie|ice cream|kheer|gulab|halwa|sweet|lunch|dinner|"
     r"breakfast|snack|spicy|mild|jain|veg|nonveg|non-veg|egg|under|below|"
-    r"budget|within|minutes|mins|r\d{3}|d\d{4})\b",
+    r"food|meal|eat|hungry|order|dish|dishes|r\d{3}|d\d{4}|ord-[a-z0-9]+)\b",
+    re.IGNORECASE,
+)
+
+_OFF_TOPIC_RE = re.compile(
+    r"\b(python|javascript|typescript|java|c\+\+|golang|rust|ruby|php|swift|kotlin|"
+    r"html|css|sql|react|nextjs|algorithm|factorial|fibonacci|leetcode|regex|code|"
+    r"coding|program|programming|script|compiler|debug|homework|essay|poem|sonnet|"
+    r"equation|derivative|integral|algebra|calculus|physics|chemistry|quantum|"
+    r"bitcoin|crypto|stock\s+market|cricket|football|politics|president|translate)\b",
     re.IGNORECASE,
 )
 
@@ -93,10 +104,12 @@ async def understand_intent(state: GenieGraphState) -> dict[str, Any]:
         intent = "cart_edit"
     elif _ORDER_ACTION_RE.search(text):
         intent = "discover_or_order"
+    elif _OFF_TOPIC_RE.search(text):
+        intent = "off_topic"
     else:
         intent = "ambiguous"
 
-    # Ambiguity check: ask one clarifying question only when truly missing context.
+    # Ambiguity / off-topic check: ask one clarifying question or enforce domain scope.
     qty_missing_target = (
         bool(_QUANTITY_EDIT_WITHOUT_TARGET_RE.match(text))
         and not has_cart_items
@@ -109,7 +122,9 @@ async def understand_intent(state: GenieGraphState) -> dict[str, Any]:
         and not has_cart_items
         and len(text.split()) <= 4
     )
-    needs_clarification = qty_missing_target or vague_without_cart or short_ambiguous
+    needs_clarification = (
+        intent == "off_topic" or qty_missing_target or vague_without_cart or short_ambiguous
+    )
 
     updates: dict[str, Any] = {
         "intent": intent,

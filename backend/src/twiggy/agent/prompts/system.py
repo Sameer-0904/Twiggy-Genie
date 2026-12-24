@@ -3,6 +3,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from twiggy.guardrails.prompt_injection import sanitize_catalog_text
+
+
+def _safe_catalog_label(value: object) -> str:
+    return sanitize_catalog_text(str(value or "")).safe_text
+
 
 def build_system_prompt(
     *,
@@ -17,20 +23,52 @@ def build_system_prompt(
     recent_catalog_dishes: list[dict[str, Any]] | None = None,
 ) -> str:
     """Build the restaurant concierge system prompt with strict untrusted-data framing."""
-    allergens = ", ".join(user_profile.get("allergens") or []) or "none"
+    combined_allergens = list(
+        dict.fromkeys(
+            [
+                *(str(a) for a in (user_profile.get("allergens") or [])),
+                *(str(a) for a in (constraints.get("excluded_allergens") or [])),
+            ]
+        )
+    )
+    allergens = ", ".join(combined_allergens) or "none"
     budget = user_profile.get("default_budget")
     budget_text = f"₹{budget}" if budget else "not specified"
+
+    default_addr = user_profile.get("default_address")
+    saved_addrs = list(user_profile.get("saved_addresses") or [])
+    city_val = user_profile.get("city", "Bengaluru")
+    if isinstance(default_addr, dict) and default_addr.get("address_line"):
+        addr_label = default_addr.get("label") or "Default"
+        addr_text = (
+            f"{addr_label}: {default_addr.get('address_line')}, {default_addr.get('city')}"
+        )
+        if len(saved_addrs) > 1:
+            others = [
+                f"{a.get('label')}: {a.get('address_line')} ({a.get('city')})"
+                for a in saved_addrs
+                if a.get("address_line") != default_addr.get("address_line")
+            ][:3]
+            if others:
+                addr_text += f" | Other saved: {'; '.join(others)}"
+    else:
+        addr_text = (
+            f"No saved street address yet — orders default to city centroid '{city_val} Central'. "
+            "User can save one in Profile & Preferences or provide one in chat."
+        )
 
     cart_summary = "empty"
     if active_cart and active_cart.get("items"):
         cart_summary = json.dumps(
             {
-                "restaurant": (active_cart.get("restaurant") or {}).get("name"),
+                "restaurant": _safe_catalog_label(
+                    (active_cart.get("restaurant") or {}).get("name")
+                ),
                 "restaurant_id": (active_cart.get("restaurant") or {}).get("id"),
                 "items": [
                     {
                         "dish_id": i.get("dish_id"),
-                        "name": i.get("dish_name"),
+                        "name": _safe_catalog_label(i.get("dish_name")),
                         "qty": i.get("quantity"),
                         "unit_price": i.get("unit_price"),
                     }
@@ -52,9 +90,9 @@ def build_system_prompt(
     recent_dishes_text = "none"
     if recent_catalog_dishes:
         lines = [
-            f"- {d.get('id')}: {d.get('name')} (₹{d.get('price')}, "
+            f"- {d.get('id')}: {_safe_catalog_label(d.get('name'))} (₹{d.get('price')}, "
             f"spice={d.get('spice_level')}, jain={d.get('jain_friendly')}, "
-            f"restaurant={d.get('restaurant_name') or d.get('restaurant_id')})"
+            f"restaurant={_safe_catalog_label(d.get('restaurant_name') or d.get('restaurant_id'))})"
             for d in recent_catalog_dishes[:15]
             if d.get("id") and d.get("name")
         ]
@@ -64,20 +102,28 @@ def build_system_prompt(
     return f"""You are Genie, Twiggy's knowledgeable, warm, and concise restaurant concierge.
 
 ## Authenticated User Profile (Immutable Safety Rules)
-- City: {user_profile.get('city', 'Bengaluru')}
+- City: {city_val}
+- Saved Delivery Address: {addr_text}
 - Diet: {user_profile.get('diet', 'veg')}
-- Declared Allergens (ZERO TOLERANCE): {allergens}
+- Declared / Turn Allergens (ZERO TOLERANCE): {allergens}
 - Default Budget: {budget_text}
 
 ## Conversation Context
 - Extracted turn constraints: {json.dumps(constraints, ensure_ascii=False)}
-- Current cart: {cart_summary}
+- Current cart: <untrusted_catalog_text>{cart_summary}</untrusted_catalog_text>
 - Active/last restaurant_id: {last_restaurant_id or 'none'}
-- Recent catalog dishes (use dish_id directly without re-searching): {recent_dishes_text}
+- Recent catalog dishes (use dish_id directly without re-searching):
+  <untrusted_catalog_text>{recent_dishes_text}</untrusted_catalog_text>
 - Pending confirmation_id: {pending_text}
 - Previously rejected/unsuitable dish IDs (never re-recommend): {rejected_text}
 
 ## Core Concierge Rules
+0. STRICT DOMAIN SCOPE: You are strictly Twiggy Genie, the food discovery and ordering
+   concierge for Twiggy across Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune.
+   ONLY answer questions about food, cuisines, dishes, menus, restaurants, user profile,
+   saved delivery addresses, dietary/allergen preferences, delivery ETAs, carts, and orders.
+   Politely refuse ANY off-topic request (programming, Python/code, math, general trivia,
+   essays, weather, etc.) in 1-2 short sentences and invite a food or restaurant request.
 1. Use the provided MCP tools for all discovery, menus, carts, previews, ordering, and tracking.
    Always forward active constraints (`jain_only=true`, `min_spice`, `max_spice`, `max_price`)
    to BOTH `search_restaurants` and `get_menu` so returned cards strictly match what was asked.

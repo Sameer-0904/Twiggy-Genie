@@ -53,6 +53,7 @@ def validate_confirmation_for_checkout(
     high_value_confirmed: bool,
     high_value_threshold: int,
     now: datetime,
+    recalculated_total_amount: int | None = None,
 ) -> None:
     """Validate expiry, single-use state, cart version, availability, pricing, and safety."""
     if ensure_utc(confirmation.expires_at) <= ensure_utc(now):
@@ -84,13 +85,18 @@ def validate_confirmation_for_checkout(
     validate_cart_items_safety(user, cart)
 
     current_subtotal = sum(item.dish.price * item.quantity for item in cart.items)
-    if current_subtotal != confirmation.subtotal:
+    if current_subtotal != confirmation.subtotal or (
+        recalculated_total_amount is not None
+        and recalculated_total_amount != confirmation.total_amount
+    ):
         raise ConflictError(
-            "Item prices changed since preview_order. Run preview_order again.",
+            "Item prices or order charges changed since preview_order. Run preview_order again.",
             code="PRICE_CHANGED",
             details={
                 "preview_subtotal": confirmation.subtotal,
                 "current_subtotal": current_subtotal,
+                "preview_total": confirmation.total_amount,
+                "current_total": recalculated_total_amount,
             },
         )
 

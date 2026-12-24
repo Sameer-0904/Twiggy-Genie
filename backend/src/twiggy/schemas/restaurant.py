@@ -28,6 +28,7 @@ class RestaurantSummary(BaseModel):
     max_dish_price: int | None = None
     estimated_travel_minutes: int | None = None
     estimated_min_eta_minutes: int | None = None
+    injection_sanitized: bool = False
 
 
 class RestaurantDetailResponse(RestaurantSummary):

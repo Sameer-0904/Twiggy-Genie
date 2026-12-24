@@ -130,8 +130,12 @@ class CartService:
         dish_id: str,
         quantity: int,
         replace_restaurant_cart: bool = False,
+        extra_allergens: list[str] | None = None,
+        require_jain: bool = False,
     ) -> CartResponse:
         """Add a dish to the user's cart after validating availability and compatibility."""
+        from twiggy.domain.enums.food import DietaryPreference
+
         dish = await self._dish_repo.get_by_id(dish_id)
         if dish is None:
             raise EntityNotFoundError("Dish", dish_id)
@@ -143,14 +147,18 @@ class CartService:
                 details={"restaurant_id": dish.restaurant.id},
             )
 
+        effective_diet = DietaryPreference.JAIN if require_jain else user.diet
+        merged_allergens = list(
+            dict.fromkeys([*(user.allergens or []), *(extra_allergens or [])])
+        )
         ensure_diet_compatible(
-            diet=user.diet,
+            diet=effective_diet,
             veg_type=dish.veg_type,
             jain_friendly=dish.jain_friendly,
             dish_name=dish.name,
         )
         ensure_allergen_safe(
-            user_allergens=list(user.allergens or []),
+            user_allergens=merged_allergens,
             dish_allergens=dish.allergens,
             dish_name=dish.name,
         )
@@ -223,6 +231,17 @@ class CartService:
                     "Restaurant is currently closed and cannot take orders.",
                     code="RESTAURANT_CLOSED",
                 )
+            ensure_diet_compatible(
+                diet=user.diet,
+                veg_type=item.dish.veg_type,
+                jain_friendly=item.dish.jain_friendly,
+                dish_name=item.dish.name,
+            )
+            ensure_allergen_safe(
+                user_allergens=list(user.allergens or []),
+                dish_allergens=item.dish.allergens,
+                dish_name=item.dish.name,
+            )
             item.quantity = quantity
 
         cart.version += 1
@@ -261,6 +280,8 @@ class CartService:
         quantity: int = 1,
         action: str = "add",
         replace_restaurant_cart: bool = False,
+        extra_allergens: list[str] | None = None,
+        require_jain: bool = False,
     ) -> CartResponse:
         """Apply an add, set, remove, or clear operation on the user's cart safely."""
         from twiggy.domain.exceptions import DomainValidationError
@@ -281,6 +302,8 @@ class CartService:
                 dish_id=normalized_dish_id,
                 quantity=quantity,
                 replace_restaurant_cart=replace_restaurant_cart,
+                extra_allergens=extra_allergens,
+                require_jain=require_jain,
             )
 
         cart = await self._cart_repo.get_by_user_id(user.id)
@@ -302,4 +325,6 @@ class CartService:
             dish_id=normalized_dish_id,
             quantity=quantity,
             replace_restaurant_cart=replace_restaurant_cart,
+            extra_allergens=extra_allergens,
+            require_jain=require_jain,
         )

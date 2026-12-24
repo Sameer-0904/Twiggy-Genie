@@ -77,6 +77,14 @@ def register_add_to_cart(mcp: MCPServer) -> None:
             bool,
             Field(description="Set true to clear an existing cart from another restaurant."),
         ] = False,
+        exclude_allergens: Annotated[
+            list[str] | None,
+            Field(description="Additional turn allergens to block alongside profile allergens."),
+        ] = None,
+        jain_only: Annotated[
+            bool | None,
+            Field(description="Set true when turn requires Jain-friendly compatibility."),
+        ] = None,
     ) -> MCPCartOutput:
         async def _run(
             session: AsyncSession,
@@ -89,6 +97,8 @@ def register_add_to_cart(mcp: MCPServer) -> None:
                 quantity=quantity,
                 action=action,
                 replace_restaurant_cart=replace_restaurant_cart,
+                extra_allergens=exclude_allergens,
+                require_jain=bool(jain_only),
             )
             return to_mcp_cart_output(cart, settings)
 

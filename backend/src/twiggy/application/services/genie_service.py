@@ -20,9 +20,10 @@ from twiggy.domain.exceptions import EntityNotFoundError
 from twiggy.infrastructure.database.models import (
     ConversationMessageModel,
     ConversationModel,
+    UserAddressModel,
     UserModel,
 )
-from twiggy.infrastructure.database.repositories import ConversationRepository
+from twiggy.infrastructure.database.repositories import ConversationRepository, UserRepository
 from twiggy.infrastructure.llm import GeminiModelRouter
 from twiggy.mcp.tools.add_to_cart import to_mcp_cart_output
 from twiggy.schemas.genie import (
@@ -161,11 +162,15 @@ def _build_smart_title(
     return "Culinary Cravings"
 
 
-def _build_user_profile(user: UserModel) -> dict[str, Any]:
-    addresses = list(user.addresses or [])
-    default_addr = next((a for a in addresses if a.is_default), None)
-    if default_addr is None and addresses:
-        default_addr = addresses[0]
+def _build_user_profile(
+    user: UserModel,
+    *,
+    addresses: list[UserAddressModel] | None = None,
+) -> dict[str, Any]:
+    addr_list = list(addresses) if addresses is not None else list(user.addresses or [])
+    default_addr = next((a for a in addr_list if a.is_default), None)
+    if default_addr is None and addr_list:
+        default_addr = addr_list[0]
 
     return {
         "user_id": str(user.id),
@@ -184,6 +189,15 @@ def _build_user_profile(user: UserModel) -> dict[str, Any]:
             if default_addr is not None
             else None
         ),
+        "saved_addresses": [
+            {
+                "label": a.label,
+                "address_line": a.address_line,
+                "city": a.city,
+                "is_default": a.is_default,
+            }
+            for a in addr_list
+        ],
     }
 
 
@@ -302,9 +316,10 @@ class GenieService:
             if is_existing
             else [HumanMessage(content=user_message)]
         )
+        fresh_addresses = await UserRepository(active_session).list_addresses(user.id)
         initial_state: GenieGraphState = {
             "messages": history_messages,
-            "user_profile": _build_user_profile(user),
+            "user_profile": _build_user_profile(user, addresses=fresh_addresses),
             "user_message": user_message,
             "intent": "unknown",
             "extracted_constraints": dict(ctx.get("extracted_constraints") or {}),

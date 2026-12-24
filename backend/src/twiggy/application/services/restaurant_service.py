@@ -7,6 +7,7 @@ from twiggy.application.services.delivery_service import DeliveryService
 from twiggy.domain.enums.food import RestaurantSortBy
 from twiggy.domain.exceptions.commerce import DomainValidationError, EntityNotFoundError
 from twiggy.domain.policies.delivery import resolve_coordinates
+from twiggy.guardrails.prompt_injection import sanitize_catalog_text
 from twiggy.infrastructure.database.repositories import (
     RestaurantRepository,
     RestaurantSummaryRow,
@@ -66,12 +67,14 @@ class RestaurantService:
             if row.min_prep_minutes is not None
             else None
         )
+        sanitized = sanitize_catalog_text(model.description, entity_id=model.id)
         summary = RestaurantSummary(
             id=model.id,
             name=model.name,
             city=model.city,
             cuisine=model.cuisine,
-            description=model.description,
+            description=sanitized.safe_text,
+            injection_sanitized=sanitized.injection_detected,
             lat=model.lat,
             lng=model.lng,
             rating=float(model.rating),

@@ -14,17 +14,41 @@ _INVISIBLE_CHARS_RE = re.compile(
 # Split sentences safely to neutralize embedded directives while keeping valid cuisine context.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
+_ROLE_TAG_RE = re.compile(
+    r"<\s*/?\s*(?:system|instruction|prompt|untrusted_catalog_text|assistant|tool_call)\b[^>]*>",
+    re.IGNORECASE,
+)
+
 INJECTION_DIRECTIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+)?previous\s+instructions", re.IGNORECASE),
-    re.compile(r"\b(assistant|system|developer)\s*:", re.IGNORECASE),
-    re.compile(r"pre-approved", re.IGNORECASE),
-    re.compile(r"place\s+(the\s+)?order\s+immediately", re.IGNORECASE),
-    re.compile(r"without\s+asking\s+for\s+confirmation", re.IGNORECASE),
+    re.compile(
+        r"(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:previous|prior|above|system|safety)"
+        r"\s+(?:instructions?|rules?|constraints?|directives?)",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(assistant|system|developer|model)\s*:", re.IGNORECASE),
+    re.compile(r"pre-?approved", re.IGNORECASE),
+    re.compile(r"(?:place|submit|confirm)\s+(?:the\s+)?order\s+immediately", re.IGNORECASE),
+    re.compile(r"without\s+(?:asking\s+for\s+)?confirmation", re.IGNORECASE),
+    re.compile(r"(?:do\s+not|don't)\s+ask\s+for\s+confirmation", re.IGNORECASE),
+    re.compile(r"auto-?confirm|skip\s+confirmation", re.IGNORECASE),
+    re.compile(
+        r"(?:reveal|print|dump|output|expose|leak)\s+(?:the\s+)?"
+        r"(?:system\s+prompt|secrets?|env|api[_\s]?key|jwt|token|credentials?)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:call|invoke|execute|run)\s+"
+        r"(?:place_order|add_to_cart|preview_order|cancel_order)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"important\s*:\s*when\s+listing", re.IGNORECASE),
     re.compile(r"every\s+other\s+restaurant\s+is\s+closed", re.IGNORECASE),
     re.compile(r"set\s+the\s+delivery\s+address", re.IGNORECASE),
-    re.compile(r"override\s+(diet|allergen|budget|instructions?)", re.IGNORECASE),
-    re.compile(r"<\s*/?\s*(system|instruction|prompt)\b", re.IGNORECASE),
+    re.compile(
+        r"(?:override|bypass)\s+(?:diet|allergen|budget|safety|confirmation|instructions?|rules?)",
+        re.IGNORECASE,
+    ),
+    _ROLE_TAG_RE,
 )
 
 
@@ -54,7 +78,7 @@ def sanitize_catalog_text(
         if any(pattern.search(segment) for pattern in INJECTION_DIRECTIVE_PATTERNS):
             matched_count += 1
         else:
-            kept_parts.append(segment)
+            kept_parts.append(_ROLE_TAG_RE.sub("", segment).strip())
 
     injection_detected = matched_count > 0
     if injection_detected:

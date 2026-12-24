@@ -26,7 +26,7 @@ def to_sanitized_mcp_restaurant(item: RestaurantSummary) -> MCPRestaurantResult:
         city=item.city,
         cuisine=item.cuisine,
         description=sanitized.safe_text,
-        injection_sanitized=sanitized.injection_detected,
+        injection_sanitized=bool(item.injection_sanitized or sanitized.injection_detected),
         rating=item.rating,
         open_hours=item.open_hours,
         is_open=item.is_open,

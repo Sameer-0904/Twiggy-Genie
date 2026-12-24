@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from twiggy.domain.exceptions import ConflictError
@@ -7,8 +8,10 @@ from twiggy.domain.exceptions import ConflictError
 ALLERGEN_SYNONYMS: dict[str, str] = {
     "peanut": "peanut",
     "peanuts": "peanut",
+    "peanut_oil": "peanut",
     "groundnut": "peanut",
     "groundnuts": "peanut",
+    "groundnut_oil": "peanut",
     "tree_nut": "tree_nut",
     "tree_nuts": "tree_nut",
     "tree nut": "tree_nut",
@@ -20,11 +23,16 @@ ALLERGEN_SYNONYMS: dict[str, str] = {
     "almond": "tree_nut",
     "almonds": "tree_nut",
     "walnut": "tree_nut",
+    "walnuts": "tree_nut",
     "pistachio": "tree_nut",
+    "pistachios": "tree_nut",
     "hazelnut": "tree_nut",
+    "hazelnuts": "tree_nut",
     "dairy": "dairy",
     "milk": "dairy",
     "lactose": "dairy",
+    "casein": "dairy",
+    "whey": "dairy",
     "cheese": "dairy",
     "paneer": "dairy",
     "ghee": "dairy",
@@ -34,11 +42,13 @@ ALLERGEN_SYNONYMS: dict[str, str] = {
     "yogurt": "dairy",
     "gluten": "gluten",
     "wheat": "gluten",
+    "maida": "gluten",
     "barley": "gluten",
     "rye": "gluten",
     "soy": "soy",
     "soya": "soy",
     "soybean": "soy",
+    "soybeans": "soy",
     "tofu": "soy",
     "egg": "egg",
     "eggs": "egg",
@@ -48,15 +58,44 @@ ALLERGEN_SYNONYMS: dict[str, str] = {
     "shrimp": "shellfish",
     "crab": "shellfish",
     "lobster": "shellfish",
+    "crustacean": "shellfish",
+    "sesame": "sesame",
+    "til": "sesame",
+    "mustard": "mustard",
+    "fish": "fish",
+    "anchovy": "fish",
 }
 
-UNCERTAIN_ALLERGEN_MARKERS: tuple[str, ...] = ("unknown", "unverified", "unspecified")
+UNCERTAIN_ALLERGEN_MARKERS: tuple[str, ...] = (
+    "unknown",
+    "unverified",
+    "unspecified",
+    "not_specified",
+    "uncertain",
+    "unconfirmed",
+    "missing",
+    "pending",
+    "tbd",
+    "n/a",
+    "?",
+)
 
 
 def canonicalize_allergen(raw: str) -> str:
-    """Normalize allergen strings and synonyms to canonical dataset vocabulary."""
+    """Normalize allergen strings, multi-word phrases, and synonyms to canonical keys."""
     cleaned = raw.strip().lower().replace("-", "_")
-    return ALLERGEN_SYNONYMS.get(cleaned, ALLERGEN_SYNONYMS.get(cleaned.replace("_", " "), cleaned))
+    direct = ALLERGEN_SYNONYMS.get(cleaned, ALLERGEN_SYNONYMS.get(cleaned.replace("_", " ")))
+    if direct is not None:
+        return direct
+
+    for part in re.split(r"[\s,/()_]+", cleaned):
+        if not part:
+            continue
+        matched = ALLERGEN_SYNONYMS.get(part)
+        if matched is not None:
+            return matched
+
+    return cleaned
 
 
 def _is_uncertain_token(token: str) -> bool:
@@ -66,6 +105,8 @@ def _is_uncertain_token(token: str) -> bool:
         or normalized.startswith("may_contain")
         or normalized.startswith("may contain")
         or normalized.startswith("traces")
+        or normalized.startswith("contains_traces")
+        or normalized.startswith("possible")
     )
 
 
