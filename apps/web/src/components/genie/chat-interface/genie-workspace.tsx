@@ -56,7 +56,9 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
   }, [conversationId, router]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (typeof endRef.current?.scrollIntoView === "function") {
+      endRef.current.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages.length, streaming]);
 
   useEffect(() => {
@@ -102,6 +104,10 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
   const hasConversation = messages.length > 0;
   const showWelcomeHero = !hasConversation && !conversationId;
   const hasCartItems = Boolean(cart && cart.items.length > 0);
+  const suggestionChips = [
+    ...(contextual?.time_prompts?.length ? contextual.time_prompts : STARTER_PROMPTS).slice(0, 2),
+    "Hinglish: Kuch teekha ₹300 ke andar",
+  ];
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-[#120E0B]">
@@ -121,20 +127,20 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
 
       {/* Foreground Header Floating Over Full Banner */}
       <header
-        className={`relative z-10 flex shrink-0 flex-wrap items-end gap-4 px-6 sm:px-9 ${
+        className={`relative z-10 flex shrink-0 flex-wrap items-end gap-2.5 px-4 sm:gap-4 sm:px-9 ${
           showWelcomeHero
-            ? "justify-between pb-4 pt-7 sm:pt-8"
-            : "justify-end pb-2 pt-4"
+            ? "justify-between pb-2 pt-4 sm:pb-4 sm:pt-8"
+            : "justify-end pb-2 pt-3 sm:pt-4"
         }`}
       >
         {showWelcomeHero ? (
           <div className="max-w-xl">
-            <h1 className="font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-white sm:text-5xl">
               What are you{" "}
               <span className="italic font-medium text-[var(--accent-gold)]">craving</span>{" "}
               today?
             </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-[#E3D9CD] sm:text-[15px]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#E3D9CD] sm:mt-2.5 sm:text-[15px]">
               Tell Genie your mood, spice level, or budget — safe for{" "}
               <span className="font-medium text-white">{formatDietLabel(profile.diet)}</span>{" "}
               dining in {profile.city}.
@@ -173,44 +179,45 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
       <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={scrollAreaRef}
-          className="flex-1 overflow-y-auto px-4 pb-6 pt-3 sm:px-8 [mask-image:linear-gradient(to_bottom,transparent_0px,black_20px,black_calc(100%-10px),transparent_100%)]"
+          className="flex-1 overflow-y-auto px-4 pb-3 pt-2 sm:px-8 sm:pb-6 sm:pt-3 [mask-image:linear-gradient(to_bottom,transparent_0px,black_16px,black_calc(100%-8px),transparent_100%)]"
         >
-          <div className="mx-auto max-w-4xl space-y-5">
+          <div className="mx-auto max-w-4xl space-y-4 sm:space-y-5">
             {!hasConversation ? (
-              <div className="space-y-4 rounded-[22px] border border-white/[0.1] bg-[#18130F]/78 p-6 text-center shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl sm:p-7">
+              <div className="space-y-3 rounded-[22px] border border-white/[0.1] bg-[#18130F]/78 p-4 text-center shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl sm:space-y-4 sm:p-7">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-gold)]">
                   {contextual ? `${contextual.greeting} · Try asking Genie` : "Try asking Genie"}
                 </p>
-                <div className="mt-3 flex flex-wrap justify-center gap-2">
-                  {(contextual?.time_prompts?.length ? contextual.time_prompts : STARTER_PROMPTS).map(
-                    (prompt) => (
+                <div className="mt-2 flex flex-wrap justify-center gap-2 sm:mt-3">
+                  {suggestionChips.map((prompt) => {
+                    const isHinglishChip = prompt.startsWith("Hinglish:");
+                    const query = isHinglishChip
+                      ? "Kuch teekha aur veg ₹300 ke andar dikhao"
+                      : prompt;
+                    return (
                       <button
                         key={prompt}
                         type="button"
-                        onClick={() => void submitText(prompt)}
-                        className="rounded-full border border-white/[0.1] bg-[#231C16]/85 px-4 py-2 text-xs text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-all hover:border-[var(--accent-gold)]/55 hover:bg-[#2C231B] active:scale-[0.98]"
+                        onClick={() => void submitText(query)}
+                        className={
+                          isHinglishChip
+                            ? "rounded-full border border-[var(--accent-gold)]/35 bg-[var(--accent-gold-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-gold)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all hover:border-[var(--accent-gold)]/60 active:scale-[0.98] sm:px-4 sm:py-2"
+                            : "rounded-full border border-white/[0.1] bg-[#231C16]/85 px-3.5 py-1.5 text-xs text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-all hover:border-[var(--accent-gold)]/55 hover:bg-[#2C231B] active:scale-[0.98] sm:px-4 sm:py-2"
+                        }
                       >
                         {prompt}
                       </button>
-                    ),
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void submitText("Kuch teekha aur veg ₹300 ke andar dikhao")}
-                    className="rounded-full border border-[var(--accent-gold)]/35 bg-[var(--accent-gold-soft)] px-4 py-2 text-xs font-medium text-[var(--accent-gold)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all hover:border-[var(--accent-gold)]/60 active:scale-[0.98]"
-                  >
-                    Hinglish: Kuch teekha ₹300 ke andar
-                  </button>
+                    );
+                  })}
                 </div>
 
                 {contextual?.usual_favorites && contextual.usual_favorites.length > 0 ? (
-                  <div className="border-t border-white/[0.08] pt-3.5">
-                    <p className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <div className="border-t border-white/[0.08] pt-3">
+                    <p className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
                       <History className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
                       Your Safe Usuals
                     </p>
                     <div className="flex flex-wrap justify-center gap-2">
-                      {contextual.usual_favorites.slice(0, 3).map((fav) => (
+                      {contextual.usual_favorites.slice(0, 2).map((fav) => (
                         <button
                           key={fav.dish_id}
                           type="button"
@@ -219,7 +226,7 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
                               `Order my usual ${fav.dish_name} from ${fav.restaurant_name} (${fav.restaurant_id})`,
                             )
                           }
-                          className="rounded-full border border-[#5B8A5A]/40 bg-[#5B8A5A]/20 px-3.5 py-1.5 text-xs text-[#C6E5C5] transition-all hover:bg-[#5B8A5A]/30 active:scale-[0.98]"
+                          className="rounded-full border border-[#5B8A5A]/40 bg-[#5B8A5A]/20 px-3 py-1 text-xs text-[#C6E5C5] transition-all hover:bg-[#5B8A5A]/30 active:scale-[0.98] sm:px-3.5 sm:py-1.5"
                         >
                           {fav.dish_name} · {fav.restaurant_name} ({fav.order_count}×)
                         </button>
@@ -264,7 +271,7 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
       </div>
 
       {/* Bottom Floating Pill Composer */}
-      <div className="relative z-10 shrink-0 px-4 pb-3.5 pt-1.5 sm:px-8">
+      <div className="relative z-10 shrink-0 px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-8 sm:pb-3.5 sm:pt-1.5">
         <div className="mx-auto max-w-4xl space-y-2">
           {hasCartItems && !streaming ? (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -293,9 +300,9 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask in English or Hinglish — e.g. 'kuch spicy ₹300 ke andar'..."
+              placeholder="Ask Genie"
               aria-label="Message Genie"
-              className="max-h-32 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             {streaming ? (
               <button

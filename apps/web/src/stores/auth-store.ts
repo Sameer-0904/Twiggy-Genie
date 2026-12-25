@@ -2,8 +2,11 @@ import { useSyncExternalStore } from "react";
 
 import { authApi, registerUnauthorizedHandler, usersApi } from "@/lib/api-client";
 import {
+  clearCachedProfile,
   clearStoredAccessToken,
+  getCachedProfile,
   getStoredAccessToken,
+  setCachedProfile,
   setStoredAccessToken,
 } from "@/lib/auth";
 import type {
@@ -27,6 +30,7 @@ let state: AuthState = {
 };
 
 const listeners = new Set<() => void>();
+let bootstrapPromise: Promise<boolean> | null = null;
 
 function emit(): void {
   for (const listener of listeners) {
@@ -40,6 +44,7 @@ function setState(patch: Partial<AuthState>): void {
 }
 
 registerUnauthorizedHandler(() => {
+  clearCachedProfile();
   setState({ status: "unauthenticated", profile: null, error: null });
 });
 
@@ -56,6 +61,7 @@ export const authActions = {
   async bootstrap(): Promise<boolean> {
     const token = getStoredAccessToken();
     if (!token) {
+      clearCachedProfile();
       setState({ status: "unauthenticated", profile: null, error: null });
       return false;
     }
@@ -64,23 +70,66 @@ export const authActions = {
       return true;
     }
 
-    setState({ status: "loading", error: null });
-    try {
-      const profile = await usersApi.getProfile();
-      setState({ status: "authenticated", profile, error: null });
-      return true;
-    } catch (err) {
-      const errStatus = (err as { status?: number })?.status;
-      if (errStatus === 401 || errStatus === 403) {
-        clearStoredAccessToken();
+    // Hydrate returning sessions immediately to skip blocking waiting screens while revalidating
+    const cached = getCachedProfile();
+    if (cached) {
+      setState({ status: "authenticated", profile: cached, error: null });
+      if (!bootstrapPromise) {
+        bootstrapPromise = usersApi
+          .getProfile()
+          .then((fresh) => {
+            setCachedProfile(fresh);
+            setState({ status: "authenticated", profile: fresh, error: null });
+            return true;
+          })
+          .catch((err) => {
+            const errStatus = (err as { status?: number })?.status;
+            if (errStatus === 401 || errStatus === 403) {
+              clearStoredAccessToken();
+              setState({
+                status: "unauthenticated",
+                profile: null,
+                error: err instanceof Error ? err.message : "Session expired",
+              });
+              return false;
+            }
+            return true;
+          })
+          .finally(() => {
+            bootstrapPromise = null;
+          });
       }
-      setState({
-        status: "unauthenticated",
-        profile: null,
-        error: err instanceof Error ? err.message : "Session expired",
-      });
-      return false;
+      return true;
     }
+
+    if (bootstrapPromise) {
+      return bootstrapPromise;
+    }
+
+    setState({ status: "loading", error: null });
+    bootstrapPromise = usersApi
+      .getProfile()
+      .then((profile) => {
+        setCachedProfile(profile);
+        setState({ status: "authenticated", profile, error: null });
+        return true;
+      })
+      .catch((err) => {
+        const errStatus = (err as { status?: number })?.status;
+        if (errStatus === 401 || errStatus === 403) {
+          clearStoredAccessToken();
+        }
+        setState({
+          status: "unauthenticated",
+          profile: null,
+          error: err instanceof Error ? err.message : "Session expired",
+        });
+        return false;
+      })
+      .finally(() => {
+        bootstrapPromise = null;
+      });
+    return bootstrapPromise;
   },
 
   async completeOAuthLogin(token: string): Promise<void> {
@@ -89,6 +138,7 @@ export const authActions = {
       const session = await authApi.syncSession(token);
       setStoredAccessToken(session.session_token || token);
       const profile = await usersApi.getProfile();
+      setCachedProfile(profile);
       setState({ status: "authenticated", profile, error: null });
     } catch (err) {
       clearStoredAccessToken();
@@ -103,11 +153,13 @@ export const authActions = {
 
   async refreshProfile(): Promise<void> {
     const profile = await usersApi.getProfile();
+    setCachedProfile(profile);
     setState({ status: "authenticated", profile, error: null });
   },
 
   async updateProfile(payload: UserProfileUpdatePayload): Promise<UserProfileResponse> {
     const updated = await usersApi.updateProfile(payload);
+    setCachedProfile(updated);
     setState({ profile: updated, error: null });
     return updated;
   },
@@ -133,6 +185,8 @@ export const authActions = {
   },
 
   resetForTest(): void {
+    bootstrapPromise = null;
+    clearCachedProfile();
     state = { status: "idle", profile: null, error: null };
     emit();
   },

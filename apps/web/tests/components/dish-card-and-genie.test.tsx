@@ -55,7 +55,10 @@ describe("DishCard & Genie MessageBubble Components", () => {
     await act(async () => {
       fireEvent.click(addBtn);
     });
-    expect(addSpy).toHaveBeenCalledWith("D0001", 1, { dishName: "Mysore Masala Dosa" });
+    expect(addSpy).toHaveBeenCalledWith("D0001", 1, {
+      dishName: "Mysore Masala Dosa",
+      dish: SAMPLE_DISH,
+    });
   });
 
   it("disables Add when dish violates user profile", () => {

@@ -94,4 +94,61 @@ describe("Authentication Entrypoint", () => {
     expect(await authActions.bootstrap()).toBe(false);
     expect(getStoredAccessToken()).toBeNull();
   });
+
+  it("authenticates immediately from cached profile without blocking on network", async () => {
+    vi.spyOn(authApi, "syncSession").mockResolvedValueOnce({
+      id: "u-1",
+      email: "a@b.com",
+      full_name: "Aarav",
+      avatar_url: null,
+      auth_provider: "google",
+      is_eval_user: false,
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      default_budget: 500,
+      session_token: "cached-jwt",
+      expires_in_seconds: 259200,
+    });
+    vi.spyOn(usersApi, "getProfile").mockResolvedValue({
+      id: "u-1",
+      email: "a@b.com",
+      full_name: "Aarav",
+      avatar_url: null,
+      auth_provider: "google",
+      is_eval_user: false,
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      default_budget: 500,
+      addresses: [],
+    });
+
+    await authActions.completeOAuthLogin("oauth-tok");
+    // Reset only in-memory auth state while keeping token + profile cache in storage
+    authActions.signOut();
+    setStoredAccessToken("cached-jwt");
+    // Re-populate cached profile via setCachedProfile simulation
+    window.localStorage.setItem(
+      "twiggy_genie_profile_cache",
+      JSON.stringify({
+        id: "u-1",
+        email: "a@b.com",
+        full_name: "Aarav",
+        avatar_url: null,
+        auth_provider: "google",
+        is_eval_user: false,
+        diet: "veg",
+        allergens: [],
+        city: "Bengaluru",
+        default_budget: 500,
+        addresses: [],
+      }),
+    );
+
+    const ok = await authActions.bootstrap();
+    expect(ok).toBe(true);
+    expect(authActions.getSnapshot().status).toBe("authenticated");
+    expect(authActions.getSnapshot().profile?.city).toBe("Bengaluru");
+  });
 });

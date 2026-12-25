@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from twiggy.application.services.delivery_service import DeliveryService
@@ -49,9 +50,12 @@ class CartService:
             )
 
         restaurant = cart.restaurant
-        default_addr = await self._user_repo.get_default_address(user.id)
-        user_lat = default_addr.lat if default_addr is not None else None
-        user_lng = default_addr.lng if default_addr is not None else None
+        if "addresses" not in sa_inspect(user).unloaded:
+            default_addr = next((a for a in user.addresses if a.is_default), None)
+            user_lat = default_addr.lat if default_addr is not None else None
+            user_lng = default_addr.lng if default_addr is not None else None
+        else:
+            user_lat, user_lng = await self._user_repo.get_default_coordinates(user.id)
 
         delivery = DeliveryService.estimate_for_restaurant(
             restaurant_lat=restaurant.lat,
@@ -119,8 +123,6 @@ class CartService:
     async def get_cart(self, user: UserModel) -> CartResponse:
         """Return the authenticated user's current cart with live totals."""
         cart = await self._cart_repo.get_by_user_id(user.id)
-        if cart is not None:
-            await self._session.refresh(cart, attribute_names=["items", "restaurant"])
         return await self._build_response(user, cart)
 
     async def add_item(
@@ -140,11 +142,13 @@ class CartService:
         if dish is None:
             raise EntityNotFoundError("Dish", dish_id)
 
-        if not dish.restaurant.is_open:
+        target_restaurant = dish.restaurant
+        if not target_restaurant.is_open:
             raise ConflictError(
-                f"Restaurant '{dish.restaurant.name}' is currently closed and cannot take orders.",
+                f"Restaurant '{target_restaurant.name}' is currently closed "
+                "and cannot take orders.",
                 code="RESTAURANT_CLOSED",
-                details={"restaurant_id": dish.restaurant.id},
+                details={"restaurant_id": target_restaurant.id},
             )
 
         effective_diet = DietaryPreference.JAIN if require_jain else user.diet
@@ -164,7 +168,6 @@ class CartService:
         )
 
         cart = await self._cart_repo.get_or_create_for_user(user.id, for_update=True)
-        await self._session.refresh(cart, attribute_names=["items", "restaurant"])
 
         if cart.items:
             if cart.restaurant_id != dish.restaurant_id and not replace_restaurant_cart:
@@ -180,7 +183,7 @@ class CartService:
             if replace_restaurant_cart:
                 await self._clear_items(cart)
 
-        existing = await self._cart_repo.find_item_by_dish(cart.id, dish.id)
+        existing = next((item for item in cart.items if item.dish_id == dish.id), None)
         if existing is not None:
             new_qty = existing.quantity + quantity
             if new_qty > MAX_ITEM_QUANTITY:
@@ -190,16 +193,16 @@ class CartService:
             existing.quantity = new_qty
         else:
             new_item = CartItemModel(cart_id=cart.id, dish_id=dish.id, quantity=quantity)
+            new_item.dish = dish
             self._cart_repo.add_item(new_item)
+            cart.items.append(new_item)
 
         cart.restaurant_id = dish.restaurant_id
+        cart.restaurant = target_restaurant
         cart.version += 1
         await self._session.commit()
 
-        refreshed = await self._cart_repo.get_by_user_id(user.id)
-        if refreshed is not None:
-            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
-        return await self._build_response(user, refreshed)
+        return await self._build_response(user, cart)
 
     async def update_item_quantity(
         self,
@@ -212,21 +215,23 @@ class CartService:
         from uuid import UUID
 
         assert isinstance(item_id, UUID)
-        item = await self._cart_repo.get_item_for_user(user.id, item_id)
+        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
+        if cart is None:
+            raise EntityNotFoundError("CartItem", str(item_id))
+
+        item = next((entry for entry in cart.items if entry.id == item_id), None)
         if item is None:
             raise EntityNotFoundError("CartItem", str(item_id))
 
-        cart = await self._cart_repo.get_by_user_id(user.id, for_update=True)
-        assert cart is not None
-
         if quantity == 0:
             await self._cart_repo.delete_item(item)
-            await self._session.flush()
-            await self._session.refresh(cart, attribute_names=["items"])
+            cart.items.remove(item)
             if not cart.items:
                 cart.restaurant_id = None
+                cart.restaurant = None
         else:
-            if not item.dish.restaurant.is_open:
+            restaurant = cart.restaurant
+            if restaurant is not None and not restaurant.is_open:
                 raise ConflictError(
                     "Restaurant is currently closed and cannot take orders.",
                     code="RESTAURANT_CLOSED",
@@ -247,10 +252,7 @@ class CartService:
         cart.version += 1
         await self._session.commit()
 
-        refreshed = await self._cart_repo.get_by_user_id(user.id)
-        if refreshed is not None:
-            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
-        return await self._build_response(user, refreshed)
+        return await self._build_response(user, cart)
 
     async def remove_item(self, user: UserModel, *, item_id: object) -> CartResponse:
         """Remove an owned cart item."""
@@ -262,15 +264,11 @@ class CartService:
         if cart is None:
             return await self._build_response(user, None)
 
-        await self._session.refresh(cart, attribute_names=["items"])
         await self._clear_items(cart)
         cart.version += 1
         await self._session.commit()
 
-        refreshed = await self._cart_repo.get_by_user_id(user.id)
-        if refreshed is not None:
-            await self._session.refresh(refreshed, attribute_names=["items", "restaurant"])
-        return await self._build_response(user, refreshed)
+        return await self._build_response(user, cart)
 
     async def modify_dish_item(
         self,
@@ -308,7 +306,7 @@ class CartService:
 
         cart = await self._cart_repo.get_by_user_id(user.id)
         item = (
-            await self._cart_repo.find_item_by_dish(cart.id, normalized_dish_id)
+            next((entry for entry in cart.items if entry.dish_id == normalized_dish_id), None)
             if cart is not None
             else None
         )

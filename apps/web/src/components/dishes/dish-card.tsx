@@ -7,7 +7,7 @@ import { Clock, Info, Plus, ShieldAlert, Star } from "lucide-react";
 import { Badge, Button, Card, DietMarker, SpiceMeter, cn } from "@/components/ui/primitives";
 import { FALLBACK_PLATE_IMAGE, resolveFoodImage } from "@/lib/food-images";
 import { formatInr } from "@/lib/formatters";
-import { cartActions, useCartStore } from "@/stores/cart-store";
+import { cartActions } from "@/stores/cart-store";
 import type { DishItem } from "@/types/api";
 
 interface DishCardProps {
@@ -17,7 +17,6 @@ interface DishCardProps {
 }
 
 export function DishCard({ dish, compact = false, onViewDetails }: DishCardProps) {
-  const { mutating } = useCartStore();
   const [imgSrc, setImgSrc] = useState(() => resolveFoodImage(dish.name, dish.cuisine));
   const [addedFeedback, setAddedFeedback] = useState(false);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -31,16 +30,18 @@ export function DishCard({ dish, compact = false, onViewDetails }: DishCardProps
   }, []);
 
   async function handleAdd(): Promise<void> {
-    const ok = await cartActions.addItem(dish.id, 1, { dishName: dish.name });
+    setAddedFeedback(true);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    const ok = await cartActions.addItem(dish.id, 1, { dishName: dish.name, dish });
     if (ok) {
-      setAddedFeedback(true);
-      if (feedbackTimerRef.current !== null) {
-        window.clearTimeout(feedbackTimerRef.current);
-      }
       feedbackTimerRef.current = window.setTimeout(() => {
         setAddedFeedback(false);
         feedbackTimerRef.current = null;
-      }, 1400);
+      }, 1200);
+    } else {
+      setAddedFeedback(false);
     }
   }
 
@@ -138,7 +139,7 @@ export function DishCard({ dish, compact = false, onViewDetails }: DishCardProps
             <Button
               size="sm"
               variant={addedFeedback ? "secondary" : "primary"}
-              disabled={mutating || dish.is_compatible_with_profile === false}
+              disabled={dish.is_compatible_with_profile === false}
               onClick={() => void handleAdd()}
             >
               {addedFeedback ? (

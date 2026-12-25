@@ -7,7 +7,7 @@ import { Clock, Plus, Sparkles, Star, X } from "lucide-react";
 import { Badge, Button, Card, DietMarker, SpiceMeter } from "@/components/ui/primitives";
 import { resolveFoodImage } from "@/lib/food-images";
 import { formatInr, formatSpiceLabel } from "@/lib/formatters";
-import { cartActions, useCartStore } from "@/stores/cart-store";
+import { cartActions } from "@/stores/cart-store";
 import type { DishItem } from "@/types/api";
 
 interface DishDetailModalProps {
@@ -17,7 +17,6 @@ interface DishDetailModalProps {
 }
 
 export function DishDetailModal({ dish, onClose, onAskGenie }: DishDetailModalProps) {
-  const { mutating } = useCartStore();
   if (!dish) return null;
 
   return (
@@ -108,11 +107,10 @@ export function DishDetailModal({ dish, onClose, onAskGenie }: DishDetailModalPr
             <Button
               size="lg"
               className="flex-1"
-              loading={mutating}
+              disabled={dish.is_compatible_with_profile === false}
               onClick={() => {
-                void cartActions.addItem(dish.id, 1, { dishName: dish.name }).then((ok) => {
-                  if (ok) onClose();
-                });
+                onClose();
+                void cartActions.addItem(dish.id, 1, { dishName: dish.name, dish });
               }}
             >
               <Plus className="h-4 w-4" />

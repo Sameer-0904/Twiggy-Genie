@@ -7,7 +7,7 @@ import { Check, ChevronLeft, ChevronRight, Plus, Star } from "lucide-react";
 import { DietMarker, cn } from "@/components/ui/primitives";
 import { FALLBACK_PLATE_IMAGE, resolveFoodImage } from "@/lib/food-images";
 import { formatInr } from "@/lib/formatters";
-import { cartActions, useCartStore } from "@/stores/cart-store";
+import { cartActions } from "@/stores/cart-store";
 import type { DishItem } from "@/types/api";
 
 interface CarouselDishCardProps {
@@ -16,7 +16,6 @@ interface CarouselDishCardProps {
 }
 
 export function CarouselDishCard({ dish, onViewDetails }: CarouselDishCardProps) {
-  const { mutating } = useCartStore();
   const [imgSrc, setImgSrc] = useState(() => resolveFoodImage(dish.name, dish.cuisine));
   const [added, setAdded] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -31,16 +30,18 @@ export function CarouselDishCard({ dish, onViewDetails }: CarouselDishCardProps)
 
   async function handleQuickAdd(e: React.MouseEvent): Promise<void> {
     e.stopPropagation();
-    const ok = await cartActions.addItem(dish.id, 1, { dishName: dish.name });
+    setAdded(true);
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    const ok = await cartActions.addItem(dish.id, 1, { dishName: dish.name, dish });
     if (ok) {
-      setAdded(true);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
       timerRef.current = window.setTimeout(() => {
         setAdded(false);
         timerRef.current = null;
-      }, 1200);
+      }, 1100);
+    } else {
+      setAdded(false);
     }
   }
 
@@ -95,7 +96,7 @@ export function CarouselDishCard({ dish, onViewDetails }: CarouselDishCardProps)
 
           <button
             type="button"
-            disabled={mutating || dish.is_compatible_with_profile === false}
+            disabled={dish.is_compatible_with_profile === false}
             onClick={(e) => void handleQuickAdd(e)}
             aria-label={`Add ${dish.name} to cart`}
             className={cn(

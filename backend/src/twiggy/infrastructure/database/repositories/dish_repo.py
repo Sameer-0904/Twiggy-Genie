@@ -5,10 +5,11 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload
 
 from twiggy.domain.enums.food import VegType
 from twiggy.infrastructure.database.models.dish import DishModel
+from twiggy.infrastructure.database.models.restaurant import RestaurantModel
 from twiggy.infrastructure.database.repositories.upsert import upsert_by_id
 
 
@@ -19,10 +20,10 @@ class DishRepository:
         self._session = session
 
     async def get_by_id(self, dish_id: str) -> DishModel | None:
-        """Fetch a single dish with its parent restaurant loaded."""
+        """Fetch a single dish with its parent restaurant loaded in one JOIN."""
         stmt = (
             select(DishModel)
-            .options(selectinload(DishModel.restaurant))
+            .options(joinedload(DishModel.restaurant).lazyload(RestaurantModel.dishes))
             .where(DishModel.id == dish_id.strip())
         )
         result = await self._session.execute(stmt)

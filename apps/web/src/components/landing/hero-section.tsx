@@ -2,13 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowDown, ArrowRight, ShieldCheck } from "lucide-react";
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
+
+import { API_BASE_URL } from "@/config/constants";
 
 export function HeroSection() {
   const containerRef = useRef<HTMLElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    void fetch(`${API_BASE_URL}/health`).catch(() => {});
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,

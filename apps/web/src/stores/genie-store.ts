@@ -414,7 +414,6 @@ export const genieActions = {
                   `/genie/${finalPayload.conversation_id}`,
                 );
               }
-              void genieActions.loadConversations();
               break;
             }
 

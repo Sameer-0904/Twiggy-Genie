@@ -5,8 +5,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from twiggy.infrastructure.database.models.cart import CartItemModel, CartModel
+from twiggy.infrastructure.database.models.restaurant import RestaurantModel
 
 
 class CartRepository:
@@ -22,7 +24,15 @@ class CartRepository:
         for_update: bool = False,
     ) -> CartModel | None:
         """Fetch a user's cart, optionally acquiring a row-level lock."""
-        stmt = select(CartModel).where(CartModel.user_id == user_id)
+        stmt = (
+            select(CartModel)
+            .options(
+                selectinload(CartModel.restaurant).lazyload(RestaurantModel.dishes),
+                selectinload(CartModel.items).joinedload(CartItemModel.dish),
+            )
+            .where(CartModel.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
         if for_update:
             stmt = stmt.with_for_update()
         result = await self._session.execute(stmt)
@@ -39,7 +49,7 @@ class CartRepository:
         if cart is not None:
             return cart
 
-        new_cart = CartModel(user_id=user_id, version=1)
+        new_cart = CartModel(user_id=user_id, version=1, restaurant=None, items=[])
         try:
             async with self._session.begin_nested():
                 self._session.add(new_cart)
@@ -88,4 +98,5 @@ class CartRepository:
             await self._session.delete(item)
         cart.items.clear()
         cart.restaurant_id = None
+        cart.restaurant = None
         await self._session.flush()

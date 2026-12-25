@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { cartsApi, ordersApi } from "@/lib/api-client";
+import { ApiRequestError, cartsApi, ordersApi } from "@/lib/api-client";
 import { cartActions } from "@/stores/cart-store";
-import type { CartResponse, OrderPreviewResponse, OrderResponse } from "@/types/api";
+import type {
+  CartResponse,
+  DishItem,
+  OrderPreviewResponse,
+  OrderResponse,
+} from "@/types/api";
 
 const SAMPLE_PREVIEW: OrderPreviewResponse = {
   confirmation_id: "CNF-HIGHVALUE01",
@@ -121,5 +126,111 @@ describe("Cart Store Safety & Conflict Handling", () => {
     vi.spyOn(cartsApi, "clear").mockResolvedValueOnce(emptyCart);
     await cartActions.clearCart();
     expect(cartActions.getSnapshot().cart?.item_count).toBe(0);
+  });
+
+  it("updates cart optimistically on add/rapid +/-, serializes requests, and rolls back on failure", async () => {
+    const sampleDish: DishItem = {
+      id: "D0001",
+      restaurant_id: "R001",
+      restaurant_name: "Chaat Hub 1",
+      cuisine: "South Indian",
+      name: "Mysore Masala Dosa",
+      veg_type: "veg",
+      jain_friendly: false,
+      spice_level: 3,
+      allergens: [],
+      price: 200,
+      prep_minutes: 12,
+      rating: 4.5,
+      estimated_eta_minutes: 24,
+      is_compatible_with_profile: true,
+    };
+
+    let resolveAdd!: (val: CartResponse) => void;
+    const addPromise = new Promise<CartResponse>((res) => {
+      resolveAdd = res;
+    });
+    vi.spyOn(cartsApi, "addItem").mockReturnValueOnce(addPromise);
+
+    const serverAddCart: CartResponse = {
+      cart_id: "c-1",
+      version: 1,
+      restaurant: {
+        id: "R001",
+        name: "Chaat Hub 1",
+        city: "Bengaluru",
+        cuisine: "South Indian",
+        is_open: true,
+      },
+      items: [
+        {
+          id: "00000000-0000-0000-0000-000000000111",
+          dish_id: "D0001",
+          dish_name: "Mysore Masala Dosa",
+          veg_type: "veg",
+          jain_friendly: false,
+          allergens: [],
+          unit_price: 200,
+          quantity: 1,
+          line_total: 200,
+          prep_minutes: 12,
+        },
+      ],
+      item_count: 1,
+      subtotal: 200,
+      delivery_fee: 20,
+      taxes: 10,
+      total_amount: 230,
+      estimated_eta_minutes: 24,
+      restaurant_is_open: true,
+      budget_exceeded: false,
+    };
+
+    const serverQty2Cart: CartResponse = {
+      ...serverAddCart,
+      version: 2,
+      items: [{ ...serverAddCart.items[0], quantity: 2, line_total: 400 }],
+      item_count: 2,
+      subtotal: 400,
+      taxes: 20,
+      total_amount: 440,
+    };
+
+    const updateSpy = vi
+      .spyOn(cartsApi, "updateItem")
+      .mockResolvedValueOnce(serverQty2Cart)
+      .mockRejectedValueOnce(
+        new ApiRequestError("Kitchen closed.", { status: 409, code: "RESTAURANT_CLOSED" }),
+      );
+
+    const p1 = cartActions.addItem("D0001", 1, { dishName: sampleDish.name, dish: sampleDish });
+    // Optimistic state must appear synchronously BEFORE network response resolves
+    const snapImmediate = cartActions.getSnapshot();
+    expect(snapImmediate.cart?.item_count).toBe(1);
+    expect(snapImmediate.cart?.subtotal).toBe(200);
+    expect(snapImmediate.pendingMutationCount).toBe(1);
+
+    // Rapid +1 click before POST finishes resolves real UUID cleanly via queue
+    const p2 = cartActions.updateItemQuantity("optimistic-D0001", 2, "D0001");
+    expect(cartActions.getSnapshot().cart?.item_count).toBe(2);
+    expect(cartActions.getSnapshot().cart?.subtotal).toBe(400);
+
+    resolveAdd(serverAddCart);
+    await Promise.all([p1, p2]);
+
+    expect(updateSpy).toHaveBeenCalledWith("00000000-0000-0000-0000-000000000111", 2);
+    expect(cartActions.getSnapshot().cart?.items[0].id).toBe(
+      "00000000-0000-0000-0000-000000000111",
+    );
+    expect(cartActions.getSnapshot().pendingMutationCount).toBe(0);
+
+    // Failed mutation rolls back cleanly to last authoritative state (qty=2)
+    await cartActions.updateItemQuantity(
+      "00000000-0000-0000-0000-000000000111",
+      3,
+      "D0001",
+    );
+    expect(cartActions.getSnapshot().cart?.item_count).toBe(2);
+    expect(cartActions.getSnapshot().error).toBe("Kitchen closed.");
   });
 });

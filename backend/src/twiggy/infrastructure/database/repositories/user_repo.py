@@ -70,6 +70,21 @@ class UserRepository:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_default_coordinates(self, user_id: UUID) -> tuple[float | None, float | None]:
+        """Fetch only (lat, lng) for the user's default delivery address."""
+        stmt = (
+            select(UserAddressModel.lat, UserAddressModel.lng)
+            .where(
+                UserAddressModel.user_id == user_id,
+                UserAddressModel.is_default.is_(True),
+            )
+            .limit(1)
+        )
+        row = (await self._session.execute(stmt)).first()
+        if row is None:
+            return None, None
+        return row[0], row[1]
+
     async def clear_default_addresses(self, user_id: UUID) -> None:
         """Unset existing default flags for a user before assigning a new default."""
         stmt = (

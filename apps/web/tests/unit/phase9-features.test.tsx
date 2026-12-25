@@ -1,8 +1,64 @@
-import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+  usePathname: () => "/genie",
+}));
+
+import { GenieWorkspace } from "@/components/genie/chat-interface/genie-workspace";
+import { recommendationsApi } from "@/lib/api-client";
+import { authActions } from "@/stores/auth-store";
 import { genieActions } from "@/stores/genie-store";
 
 describe("Phase 9 Live Order Chat Tracking", () => {
+  afterEach(() => {
+    authActions.resetForTest();
+    genieActions.reset();
+    vi.restoreAllMocks();
+  });
+
+  it("renders exactly three starter suggestion chips and Ask Genie placeholder", async () => {
+    vi.spyOn(authActions, "getSnapshot").mockReturnValue({
+      status: "authenticated",
+      error: null,
+      profile: {
+        id: "u1",
+        email: "a@b.com",
+        full_name: "Sameer",
+        avatar_url: null,
+        auth_provider: "google",
+        is_eval_user: false,
+        diet: "veg",
+        allergens: [],
+        city: "Bengaluru",
+        default_budget: 500,
+        addresses: [],
+      },
+    });
+    vi.spyOn(recommendationsApi, "getContextual").mockResolvedValueOnce({
+      meal_window: "Evening",
+      greeting: "Evening Cravings",
+      context_label: "Evening · Bengaluru",
+      weather: null,
+      time_prompts: ["Prompt One", "Prompt Two", "Prompt Three"],
+      usual_favorites: [],
+      contextual_dishes: [],
+    });
+
+    render(<GenieWorkspace />);
+    expect(screen.getByPlaceholderText("Ask Genie")).toBeDefined();
+    expect(screen.queryByPlaceholderText(/Ask in English/i)).toBeNull();
+    const chipOne = await screen.findByRole("button", { name: "Prompt One" });
+    expect(chipOne).toBeDefined();
+    expect(screen.getByRole("button", { name: "Prompt Two" })).toBeDefined();
+    expect(screen.getByRole("button", { name: /Hinglish: Kuch teekha/i })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Prompt Three" })).toBeNull();
+  });
+
   it("pushes deduplicated live order status milestones into Genie chat (G3)", () => {
     genieActions.reset();
     genieActions.pushLiveOrderStatusUpdate({

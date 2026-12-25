@@ -43,6 +43,7 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
   const {
     cart,
     mutating,
+    pendingMutationCount,
     orderMutating,
     preview,
     highValueConfirmRequiredStep,
@@ -51,6 +52,7 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
     orderError,
     conflictDishPending,
   } = useCartStore();
+  const isSyncingCart = pendingMutationCount > 0;
 
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   const [groupSession, setGroupSession] = useState<GroupCartResponse | null>(null);
@@ -157,9 +159,16 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
         {/* Card 1: Your Cart */}
         <Card className="rounded-2xl border-[var(--border-subtle)] bg-[#191410] p-4">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Your Cart ({cart?.item_count ?? 0})
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Your Cart ({cart?.item_count ?? 0})
+              </h2>
+              {isSyncingCart ? (
+                <span className="text-[11px] font-medium text-[var(--accent-gold)]">
+                  Syncing...
+                </span>
+              ) : null}
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -174,7 +183,6 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
               {cart && cart.items.length > 0 ? (
                 <button
                   type="button"
-                  disabled={mutating}
                   onClick={() => void cartActions.clearCart()}
                   className="text-xs text-[var(--text-secondary)] hover:text-[#F2A6A6]"
                 >
@@ -323,12 +331,15 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                         <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[#1B1612]">
                           <button
                             type="button"
-                            disabled={mutating}
                             onClick={() =>
-                              void cartActions.updateItemQuantity(item.id, item.quantity - 1)
+                              void cartActions.updateItemQuantity(
+                                item.id,
+                                item.quantity - 1,
+                                item.dish_id,
+                              )
                             }
                             aria-label={`Decrease ${item.dish_name} quantity`}
-                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
                           >
                             <Minus className="h-3 w-3" />
                           </button>
@@ -337,12 +348,16 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                           </span>
                           <button
                             type="button"
-                            disabled={mutating || item.quantity >= 20}
+                            disabled={item.quantity >= 20}
                             onClick={() =>
-                              void cartActions.updateItemQuantity(item.id, item.quantity + 1)
+                              void cartActions.updateItemQuantity(
+                                item.id,
+                                item.quantity + 1,
+                                item.dish_id,
+                              )
                             }
                             aria-label={`Increase ${item.dish_name} quantity`}
-                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95 disabled:opacity-40"
                           >
                             <Plus className="h-3 w-3" />
                           </button>
@@ -350,10 +365,11 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
 
                         <button
                           type="button"
-                          disabled={mutating}
-                          onClick={() => void cartActions.removeItem(item.id)}
+                          onClick={() =>
+                            void cartActions.removeItem(item.id, item.dish_id)
+                          }
                           aria-label={`Remove ${item.dish_name}`}
-                          className="rounded p-1 text-[var(--text-muted)] hover:text-[#F2A6A6]"
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-[#F2A6A6] active:scale-95"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -402,11 +418,11 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                 <Button
                   className="w-full rounded-full py-2.5 text-sm"
                   size="lg"
-                  loading={mutating}
-                  disabled={cart.restaurant_is_open === false}
+                  loading={mutating && !isSyncingCart}
+                  disabled={cart.restaurant_is_open === false || isSyncingCart || mutating}
                   onClick={() => void cartActions.requestPreview()}
                 >
-                  <span>Proceed to Checkout</span>
+                  <span>{isSyncingCart ? "Syncing Cart..." : "Proceed to Checkout"}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               ) : (

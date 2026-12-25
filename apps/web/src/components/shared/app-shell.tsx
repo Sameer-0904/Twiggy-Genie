@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useOrderPolling(activeOrder, cartActions.refreshActiveOrder);
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#080605] text-[var(--text-primary)] lg:gap-3.5 lg:p-3.5">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#080605] text-[var(--text-primary)] lg:gap-3.5 lg:p-3.5">
       <OrderArrivalToast />
       {/* Desktop Left Sidebar */}
       <div className="hidden h-full w-[264px] shrink-0 lg:block">
