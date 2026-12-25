@@ -21,6 +21,7 @@ from twiggy.infrastructure.database.models import (
     UserModel,
 )
 from twiggy.infrastructure.database.repositories import (
+    CartRepository,
     DishRepository,
     GroupCartRepository,
     RestaurantRepository,
@@ -125,6 +126,7 @@ class GroupCartService:
         payload: GroupCartCreateRequest,
     ) -> GroupCartResponse:
         """Create a new shareable group cart owned by the authenticated user."""
+        owner_cart = await CartRepository(self._session).get_by_user_id(owner.id)
         rest_id: str | None = None
         if payload.restaurant_id:
             rest_row = await self._rest_repo.get_by_id_with_stats(payload.restaurant_id.strip())
@@ -137,6 +139,13 @@ class GroupCartService:
                     code="RESTAURANT_CLOSED",
                 )
             rest_id = rest.id
+        elif owner_cart is not None and owner_cart.items and owner_cart.restaurant_id:
+            if owner_cart.restaurant is not None and not owner_cart.restaurant.is_open:
+                raise ConflictError(
+                    f"Restaurant '{owner_cart.restaurant.name}' is currently closed.",
+                    code="RESTAURANT_CLOSED",
+                )
+            rest_id = owner_cart.restaurant_id
 
         share_code = f"GRP-{secrets.token_hex(4).upper()}"
         expires_at = datetime.now(UTC) + timedelta(hours=GROUP_CART_TTL_HOURS)
@@ -149,6 +158,37 @@ class GroupCartService:
             expires_at=expires_at,
         )
         self._group_repo.add_group_cart(group)
+        await self._session.flush()
+
+        if (
+            owner_cart is not None
+            and owner_cart.items
+            and rest_id is not None
+            and owner_cart.restaurant_id == rest_id
+        ):
+            host_label = self._host_display_label(owner)
+            for cart_item in owner_cart.items:
+                dish = cart_item.dish
+                ensure_diet_compatible(
+                    diet=owner.diet,
+                    veg_type=dish.veg_type,
+                    jain_friendly=dish.jain_friendly,
+                    dish_name=dish.name,
+                )
+                ensure_allergen_safe(
+                    user_allergens=list(owner.allergens or []),
+                    dish_allergens=dish.allergens,
+                    dish_name=dish.name,
+                )
+                self._group_repo.add_item(
+                    GroupCartItemModel(
+                        group_cart_id=group.id,
+                        dish_id=cart_item.dish_id,
+                        participant_name=host_label,
+                        quantity=cart_item.quantity,
+                    )
+                )
+
         await self._session.commit()
 
         loaded = await self._group_repo.get_by_code(share_code)
@@ -315,9 +355,8 @@ class GroupCartService:
 
         cart_service = CartService(self._session)
         await cart_service.clear_cart(owner)
-        latest_cart: CartResponse | None = None
         for dish_id, qty in aggregated.items():
-            latest_cart = await cart_service.add_item(
+            await cart_service.add_item(
                 owner,
                 dish_id=dish_id,
                 quantity=min(MAX_ITEM_QUANTITY, qty),
@@ -329,5 +368,4 @@ class GroupCartService:
             locked_group.status = "LOCKED"
             await self._session.commit()
 
-        assert latest_cart is not None
-        return latest_cart
+        return await cart_service.get_cart(owner)

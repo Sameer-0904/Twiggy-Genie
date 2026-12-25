@@ -178,6 +178,7 @@ describe("DishCard & Genie MessageBubble Components", () => {
           quantity: 1,
           line_total: 280,
           prep_minutes: 12,
+          contributors: ["Priya"],
         },
       ],
       item_count: 1,
@@ -194,6 +195,7 @@ describe("DishCard & Genie MessageBubble Components", () => {
     expect(screen.getByText("Your Cart (1)")).toBeDefined();
     expect(screen.getByText("Chaat Hub 1")).toBeDefined();
     expect(screen.getByText("Mysore Masala Dosa")).toBeDefined();
+    expect(screen.getByText("Priya")).toBeDefined();
     expect(screen.getByRole("button", { name: /Proceed to Checkout/i })).toBeDefined();
     expect(screen.getByText("Order Tracker")).toBeDefined();
   });

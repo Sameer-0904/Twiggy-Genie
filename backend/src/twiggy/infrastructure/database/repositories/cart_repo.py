@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from twiggy.infrastructure.database.models.cart import CartItemModel, CartModel
+from twiggy.infrastructure.database.models.group_cart import GroupCartModel
 from twiggy.infrastructure.database.models.restaurant import RestaurantModel
 
 
@@ -99,4 +100,12 @@ class CartRepository:
         cart.items.clear()
         cart.restaurant_id = None
         cart.restaurant = None
+        await self._session.execute(
+            update(GroupCartModel)
+            .where(
+                GroupCartModel.owner_user_id == cart.user_id,
+                GroupCartModel.status == "LOCKED",
+            )
+            .values(status="CLOSED")
+        )
         await self._session.flush()

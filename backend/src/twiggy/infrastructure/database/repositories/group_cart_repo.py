@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import lazyload, selectinload
 
 from twiggy.infrastructure.database.models.group_cart import GroupCartItemModel, GroupCartModel
 
@@ -28,6 +29,43 @@ class GroupCartRepository:
             stmt = stmt.with_for_update()
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_latest_locked_for_owner(
+        self,
+        owner_user_id: UUID,
+        *,
+        restaurant_id: str,
+    ) -> GroupCartModel | None:
+        """Fetch the latest checked-out-to-cart LOCKED group session for attribution."""
+        stmt = (
+            select(GroupCartModel)
+            .options(
+                lazyload(GroupCartModel.owner),
+                lazyload(GroupCartModel.restaurant),
+                selectinload(GroupCartModel.items).lazyload(GroupCartItemModel.dish),
+            )
+            .where(
+                GroupCartModel.owner_user_id == owner_user_id,
+                GroupCartModel.restaurant_id == restaurant_id,
+                GroupCartModel.status == "LOCKED",
+            )
+            .order_by(GroupCartModel.updated_at.desc())
+            .limit(1)
+            .execution_options(populate_existing=True)
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def close_locked_for_owner(self, owner_user_id: UUID) -> None:
+        """Archive any previously locked group cart once the host clears or orders it."""
+        await self._session.execute(
+            update(GroupCartModel)
+            .where(
+                GroupCartModel.owner_user_id == owner_user_id,
+                GroupCartModel.status == "LOCKED",
+            )
+            .values(status="CLOSED")
+        )
 
     async def list_for_owner(self, owner_user_id: UUID, *, limit: int = 10) -> list[GroupCartModel]:
         """List recent group carts created by the owner."""

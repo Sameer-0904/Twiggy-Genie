@@ -34,6 +34,7 @@ class CartItemResponse(BaseModel):
     quantity: int
     line_total: int
     prep_minutes: int
+    contributors: list[str] = Field(default_factory=list)
 
 
 class CartRestaurantSummary(BaseModel):

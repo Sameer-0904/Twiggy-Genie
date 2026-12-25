@@ -327,40 +327,52 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                         </span>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between">
-                        <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[#1B1612]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void cartActions.updateItemQuantity(
-                                item.id,
-                                item.quantity - 1,
-                                item.dish_id,
-                              )
-                            }
-                            aria-label={`Decrease ${item.dish_name} quantity`}
-                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
-                          >
-                            <Minus className="h-3 w-3" />
-                          </button>
-                          <span className="font-mono-tabular min-w-[20px] text-center text-xs text-[var(--text-primary)]">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={item.quantity >= 20}
-                            onClick={() =>
-                              void cartActions.updateItemQuantity(
-                                item.id,
-                                item.quantity + 1,
-                                item.dish_id,
-                              )
-                            }
-                            aria-label={`Increase ${item.dish_name} quantity`}
-                            className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95 disabled:opacity-40"
-                          >
-                            <Plus className="h-3 w-3" />
-                          </button>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="inline-flex shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[#1B1612]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void cartActions.updateItemQuantity(
+                                  item.id,
+                                  item.quantity - 1,
+                                  item.dish_id,
+                                )
+                              }
+                              aria-label={`Decrease ${item.dish_name} quantity`}
+                              className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <span className="font-mono-tabular min-w-[20px] text-center text-xs text-[var(--text-primary)]">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={item.quantity >= 20}
+                              onClick={() =>
+                                void cartActions.updateItemQuantity(
+                                  item.id,
+                                  item.quantity + 1,
+                                  item.dish_id,
+                                )
+                              }
+                              aria-label={`Increase ${item.dish_name} quantity`}
+                              className="px-2 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95 disabled:opacity-40"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          </div>
+
+                          {item.contributors && item.contributors.length > 0 ? (
+                            <span
+                              title={`Selected by ${item.contributors.join(", ")}`}
+                              className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[var(--accent-gold)]/25 bg-[var(--accent-gold-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-gold)]"
+                            >
+                              <Users className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{item.contributors.join(", ")}</span>
+                            </span>
+                          ) : null}
                         </div>
 
                         <button
@@ -369,7 +381,7 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                             void cartActions.removeItem(item.id, item.dish_id)
                           }
                           aria-label={`Remove ${item.dish_name}`}
-                          className="rounded p-1 text-[var(--text-muted)] hover:text-[#F2A6A6] active:scale-95"
+                          className="shrink-0 rounded p-1 text-[var(--text-muted)] hover:text-[#F2A6A6] active:scale-95"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

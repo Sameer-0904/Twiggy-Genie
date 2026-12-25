@@ -279,13 +279,26 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         assert ctx_body["weather"] is None
         assert len(ctx_body["time_prompts"]) >= 1
 
+        # Seed host's existing cart item before creating Group Link (no restaurant_id required).
+        seed_resp = await client.post(
+            "/api/v1/carts/items",
+            json={"dish_id": veg_dish_2.id, "quantity": 1},
+            headers={"Authorization": f"Bearer {tok_host}"},
+        )
+        assert seed_resp.status_code == 200
+
         create_resp = await client.post(
             "/api/v1/group-carts",
-            json={"title": "Friday Dinner", "restaurant_id": open_rest.id},
+            json={"title": "Friday Dinner"},
             headers={"Authorization": f"Bearer {tok_host}"},
         )
         assert create_resp.status_code == 201
-        share_code = create_resp.json()["share_code"]
+        created_group = create_resp.json()
+        share_code = created_group["share_code"]
+        # Host's pre-existing dish must already be seeded in the shared group basket.
+        assert created_group["restaurant"]["id"] == open_rest.id
+        assert created_group["item_count"] == 1
+        assert created_group["items"][0]["dish_id"] == veg_dish_2.id
 
         # Friend adds a host-safe veg dish without logging in.
         friend_add = await client.post(
@@ -293,8 +306,8 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
             json={"dish_id": veg_dish.id, "participant_name": "Aarav", "quantity": 2},
         )
         assert friend_add.status_code == 200
-        assert friend_add.json()["item_count"] == 2
-        assert friend_add.json()["participant_count"] == 1
+        assert friend_add.json()["item_count"] == 3
+        assert friend_add.json()["participant_count"] == 2
 
         # Friend cannot sneak non-veg into veg host's shared order.
         if nonveg_dish.restaurant_id == open_rest.id:
@@ -318,14 +331,7 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         )
         assert unauth_sync.status_code == 403
 
-        # Second friend (another logged-in account) adds a DIFFERENT dish + repeats the first
-        friend_2_add_diff = await client.post(
-            f"/api/v1/group-carts/{share_code}/items",
-            json={"dish_id": veg_dish_2.id, "participant_name": "Priya", "quantity": 1},
-            headers={"Authorization": f"Bearer {tok_other}"},
-        )
-        assert friend_2_add_diff.status_code == 200
-
+        # Second friend adds a dish sharing veg_dish_2 with the host + repeats veg_dish.
         friend_2_add_same = await client.post(
             f"/api/v1/group-carts/{share_code}/items",
             json={"dish_id": veg_dish.id, "participant_name": "Priya", "quantity": 1},
@@ -333,9 +339,9 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         )
         assert friend_2_add_same.status_code == 200
         assert friend_2_add_same.json()["item_count"] == 4
-        assert friend_2_add_same.json()["participant_count"] == 2
+        assert friend_2_add_same.json()["participant_count"] == 3
 
-        # Authenticated host loads ALL shared group items cleanly into their personal cart.
+        # Authenticated host loads ALL shared group items (host + friends) + contributors.
         host_sync = await client.post(
             f"/api/v1/group-carts/{share_code}/sync-to-cart",
             headers={"Authorization": f"Bearer {tok_host}"},
@@ -343,9 +349,28 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         assert host_sync.status_code == 200
         synced_body = host_sync.json()
         assert synced_body["item_count"] == 4
-        synced_by_dish = {entry["dish_id"]: entry["quantity"] for entry in synced_body["items"]}
-        assert synced_by_dish == {veg_dish.id: 3, veg_dish_2.id: 1}
+        synced_by_dish = {entry["dish_id"]: entry for entry in synced_body["items"]}
+        assert set(synced_by_dish) == {veg_dish.id, veg_dish_2.id}
+        assert synced_by_dish[veg_dish.id]["quantity"] == 3
+        assert synced_by_dish[veg_dish.id]["contributors"] == ["Aarav (2×)", "Priya (1×)"]
+        assert synced_by_dish[veg_dish_2.id]["quantity"] == 1
+        assert len(synced_by_dish[veg_dish_2.id]["contributors"]) == 1
+
+        # GET /carts/current preserves contributor badges across reloads until cart is cleared.
+        refetched_cart = await client.get(
+            "/api/v1/carts/current",
+            headers={"Authorization": f"Bearer {tok_host}"},
+        )
+        assert refetched_cart.status_code == 200
+        assert refetched_cart.json()["items"][0]["contributors"]
 
         view_after = await client.get(f"/api/v1/group-carts/{share_code}")
         assert view_after.status_code == 200
         assert view_after.json()["status"] == "LOCKED"
+
+        # Clearing cart archives the locked group session cleanly.
+        assert (
+            await client.delete("/api/v1/carts", headers={"Authorization": f"Bearer {tok_host}"})
+        ).status_code == 200
+        view_closed = await client.get(f"/api/v1/group-carts/{share_code}")
+        assert view_closed.json()["status"] == "CLOSED"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,11 +15,33 @@ from twiggy.infrastructure.database.models import CartItemModel, CartModel, User
 from twiggy.infrastructure.database.repositories import (
     CartRepository,
     DishRepository,
+    GroupCartRepository,
     UserRepository,
 )
 from twiggy.schemas.cart import CartItemResponse, CartResponse, CartRestaurantSummary
 
 MAX_ITEM_QUANTITY = 20
+
+
+def _build_dish_contributors(group_items: list[Any]) -> dict[str, list[str]]:
+    """Aggregate group contributor labels per dish, showing counts when shared."""
+    by_dish: dict[str, dict[str, int]] = {}
+    for entry in group_items:
+        person = str(getattr(entry, "participant_name", "") or "").strip()
+        dish_id = str(getattr(entry, "dish_id", "") or "")
+        qty = int(getattr(entry, "quantity", 0) or 0)
+        if not person or not dish_id or qty <= 0:
+            continue
+        bucket = by_dish.setdefault(dish_id, {})
+        bucket[person] = bucket.get(person, 0) + qty
+
+    result: dict[str, list[str]] = {}
+    for dish_id, counts in by_dish.items():
+        if len(counts) == 1:
+            result[dish_id] = [next(iter(counts))]
+        else:
+            result[dish_id] = [f"{person} ({qty}×)" for person, qty in counts.items()]
+    return result
 
 
 class CartService:
@@ -27,6 +51,7 @@ class CartService:
         self._session = session
         self._cart_repo = CartRepository(session)
         self._dish_repo = DishRepository(session)
+        self._group_repo = GroupCartRepository(session)
         self._user_repo = UserRepository(session)
 
     async def _clear_items(self, cart: CartModel) -> None:
@@ -65,6 +90,16 @@ class CartService:
             user_lng=user_lng,
         )
 
+        locked_group = await self._group_repo.get_latest_locked_for_owner(
+            user.id,
+            restaurant_id=restaurant.id,
+        )
+        contributors_by_dish = (
+            _build_dish_contributors(list(locked_group.items))
+            if locked_group is not None
+            else {}
+        )
+
         item_dtos: list[CartItemResponse] = []
         subtotal = 0
         max_prep = 0
@@ -89,6 +124,7 @@ class CartService:
                     quantity=item.quantity,
                     line_total=line_total,
                     prep_minutes=dish.prep_minutes,
+                    contributors=contributors_by_dish.get(dish.id, []),
                 )
             )
 
@@ -229,6 +265,7 @@ class CartService:
             if not cart.items:
                 cart.restaurant_id = None
                 cart.restaurant = None
+                await self._group_repo.close_locked_for_owner(user.id)
         else:
             restaurant = cart.restaurant
             if restaurant is not None and not restaurant.is_open:

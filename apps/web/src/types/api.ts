@@ -138,6 +138,7 @@ export interface CartItem {
   quantity: number;
   line_total: number;
   prep_minutes: number;
+  contributors?: string[];
 }
 
 export interface CartRestaurantSummary {
