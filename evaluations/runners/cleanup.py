@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from twiggy.infrastructure.database.models import (
     CartModel,
     ConversationModel,
+    GroupCartModel,
     OrderConfirmationModel,
     OrderModel,
     UserAddressModel,
@@ -76,6 +77,9 @@ async def cleanup_eval_users(
             delete(ConversationModel).where(ConversationModel.user_id.in_(eval_uids))
         )
         await session.execute(delete(CartModel).where(CartModel.user_id.in_(eval_uids)))
+        await session.execute(
+            delete(GroupCartModel).where(GroupCartModel.owner_user_id.in_(eval_uids))
+        )
         await session.execute(
             delete(UserAddressModel).where(UserAddressModel.user_id.in_(eval_uids))
         )

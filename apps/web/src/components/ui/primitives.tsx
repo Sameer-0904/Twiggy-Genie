@@ -12,12 +12,14 @@ export function cn(...classes: Array<string | false | null | undefined>): string
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg";
+  pill?: boolean;
   loading?: boolean;
 }
 
 export function Button({
   variant = "primary",
   size = "md",
+  pill = false,
   loading = false,
   disabled,
   className,
@@ -27,19 +29,19 @@ export function Button({
 }: ButtonProps) {
   const variants: Record<NonNullable<ButtonProps["variant"]>, string> = {
     primary:
-      "bg-[var(--accent-gold)] text-[#14100C] font-semibold hover:bg-[var(--accent-gold-hover)] border border-transparent shadow-sm",
+      "bg-[var(--accent-gold)] text-[#14100C] font-semibold hover:bg-[var(--accent-gold-hover)] border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_2px_8px_rgba(0,0,0,0.35)]",
     secondary:
-      "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-card-hover)] hover:border-[var(--border-strong)]",
+      "bg-[#211A15]/95 text-[var(--text-primary)] border border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[var(--bg-card-hover)] hover:border-white/[0.16]",
     ghost:
-      "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/5 border border-transparent",
+      "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] border border-transparent",
     danger:
-      "bg-[var(--status-danger-soft)] text-[#F2A6A6] border border-[#C94A4A]/40 hover:bg-[#C94A4A]/25",
+      "bg-[var(--status-danger-soft)] text-[#F2A6A6] border border-[#C94A4A]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[#C94A4A]/25",
   };
 
   const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {
-    sm: "px-3 py-1.5 text-xs rounded-md gap-1.5",
-    md: "px-4 py-2 text-sm rounded-lg gap-2",
-    lg: "px-5 py-2.5 text-sm rounded-lg gap-2",
+    sm: pill ? "px-3.5 py-1.5 text-xs rounded-full gap-1.5" : "px-3 py-1.5 text-xs rounded-xl gap-1.5",
+    md: pill ? "px-4.5 py-2 text-sm rounded-full gap-2" : "px-4 py-2 text-sm rounded-xl gap-2",
+    lg: pill ? "px-6 py-2.5 text-sm rounded-full gap-2" : "px-5 py-2.5 text-sm rounded-2xl gap-2",
   };
 
   return (
@@ -47,7 +49,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/70 disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/70 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
         variants[variant],
         sizes[size],
         className,
@@ -68,7 +70,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]",
+        "rounded-[20px] border border-white/[0.08] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
         className,
       )}
       {...rest}
@@ -98,7 +100,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-sm",
         tones[tone],
         className,
       )}

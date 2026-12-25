@@ -67,17 +67,17 @@ export function DishCard({ dish, compact = false, onViewDetails }: DishCardProps
         <div className="absolute inset-0 bg-gradient-to-t from-[#0F0D0B]/85 via-transparent to-transparent" />
 
         <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
-          <div className="rounded-md bg-[#0F0D0B]/85 px-1.5 py-1 backdrop-blur-xs">
+          <div className="rounded-full border border-white/10 bg-[#0F0D0B]/80 px-2 py-1 backdrop-blur-md">
             <DietMarker vegType={dish.veg_type} jainFriendly={dish.jain_friendly} />
           </div>
         </div>
 
         <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-xs text-white">
-          <span className="inline-flex items-center gap-1 rounded bg-[#0F0D0B]/80 px-1.5 py-0.5 text-[11px] font-medium">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0F0D0B]/75 px-2 py-0.5 text-[11px] font-medium backdrop-blur-md">
             <Star className="h-3 w-3 fill-[var(--accent-gold)] text-[var(--accent-gold)]" />
             {dish.rating.toFixed(1)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded bg-[#0F0D0B]/80 px-1.5 py-0.5 text-[11px] text-[#E6DDD0]">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0F0D0B]/75 px-2 py-0.5 text-[11px] text-[#E6DDD0] backdrop-blur-md">
             <Clock className="h-3 w-3 text-[var(--accent-gold)]" />
             {dish.estimated_eta_minutes
               ? `${dish.estimated_eta_minutes}m ETA`
@@ -130,7 +130,7 @@ export function DishCard({ dish, compact = false, onViewDetails }: DishCardProps
                 type="button"
                 onClick={() => onViewDetails(dish)}
                 aria-label={`View details for ${dish.name}`}
-                className="rounded-md border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)] hover:bg-white/5 hover:text-[var(--text-primary)]"
+                className="rounded-xl border border-white/[0.08] bg-[#16120F] p-1.5 text-[var(--text-secondary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-all hover:bg-white/[0.07] hover:text-[var(--text-primary)] active:scale-[0.96]"
               >
                 <Info className="h-3.5 w-3.5" />
               </button>

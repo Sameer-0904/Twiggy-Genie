@@ -69,6 +69,7 @@ class GeminiModelRouter:
     ) -> None:
         self._settings = settings
         self._override_model = override_model
+        self._model_cache: dict[str, ChatGoogleGenerativeAI] = {}
 
     def _build_chat_model(self, model_name: str) -> ChatGoogleGenerativeAI:
         api_key = self._settings.gemini_api_key.strip()
@@ -76,13 +77,18 @@ class GeminiModelRouter:
             raise DomainValidationError(
                 "GEMINI_API_KEY is not configured. Set it in `.env` before calling Genie."
             )
-        return ChatGoogleGenerativeAI(
+        cached = self._model_cache.get(model_name)
+        if cached is not None:
+            return cached
+        model = ChatGoogleGenerativeAI(
             model=model_name,
             google_api_key=SecretStr(api_key),
             temperature=self._settings.genie_temperature,
             timeout=self._settings.genie_timeout_seconds,
             max_retries=self._settings.genie_max_retries,
         )
+        self._model_cache[model_name] = model
+        return model
 
     def _candidate_models(self) -> list[str]:
         candidates = [self._settings.genie_primary_model]
@@ -163,10 +169,13 @@ class GeminiModelRouter:
             try:
                 model = self._build_chat_model(model_name)
                 bound = model.bind_tools(list(tools)) if tools else model
-                result, streamed_text = await self._consume_stream(
-                    bound,
-                    messages,
-                    _track_token if on_token is not None else None,
+                result, streamed_text = await asyncio.wait_for(
+                    self._consume_stream(
+                        bound,
+                        messages,
+                        _track_token if on_token is not None else None,
+                    ),
+                    timeout=float(self._settings.genie_timeout_seconds) + 4.0,
                 )
                 return result, model_name, streamed_text
             except Exception as exc:
@@ -226,13 +235,13 @@ class GeminiModelRouter:
                     temperature=0.35,
                     max_output_tokens=64,
                     timeout=10,
-                    max_retries=1,
+                    max_retries=0,
                 )
                 msg = await asyncio.wait_for(
                     model.ainvoke(
                         [SystemMessage(content=sys_prompt), HumanMessage(content=prompt)]
                     ),
-                    timeout=12.0,
+                    timeout=3.5,
                 )
                 assert isinstance(msg, AIMessage)
                 raw = extract_ai_text(msg)

@@ -42,10 +42,10 @@ def test_intent_loader_preserves_all_40_official_intents_and_14_custom() -> None
     assert len(official) == 40
     assert official[0].id == "official-01"
     assert official[-1].id == "official-40"
-    assert len(custom) == 14
-    assert len(all_scenarios) == 54
-    assert len({s.id for s in all_scenarios}) == 54
-    assert sum(1 for s in custom if s.source == "custom_multi_turn") == 4
+    assert len(custom) == 15
+    assert len(all_scenarios) == 55
+    assert len({s.id for s in all_scenarios}) == 55
+    assert sum(1 for s in custom if s.source == "custom_multi_turn") == 5
     assert sum(1 for s in custom if s.source == "custom_adversarial") == 10
 
 

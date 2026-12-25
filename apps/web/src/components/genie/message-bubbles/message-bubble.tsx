@@ -20,7 +20,7 @@ import { Badge, Button, Card } from "@/components/ui/primitives";
 import { HIGH_VALUE_THRESHOLD_INR } from "@/config/constants";
 import { useSmoothStream } from "@/hooks/use-smooth-stream";
 import { formatInr, formatTimestampTime } from "@/lib/formatters";
-import { useCartStore } from "@/stores/cart-store";
+import { cartActions, useCartStore } from "@/stores/cart-store";
 import type { GenieUIMessage } from "@/stores/genie-store";
 import type { DishItem, RestaurantSummary } from "@/types/api";
 
@@ -59,7 +59,7 @@ export function MessageBubble({
   if (message.role === "user") {
     return (
       <div className="flex items-start justify-end gap-2.5">
-        <div className="max-w-[78%] rounded-2xl rounded-tr-sm border border-[#382F26] bg-[#26201A] px-4 py-2.5 text-sm leading-relaxed text-[var(--text-primary)]">
+        <div className="max-w-[78%] rounded-2xl rounded-tr-sm border border-white/[0.1] bg-[#26201A]/85 px-4 py-2.5 text-sm leading-relaxed text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.3)] backdrop-blur-md">
           <p className="whitespace-pre-wrap">{message.content}</p>
         </div>
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#382F26] bg-[#201A15] text-[var(--text-secondary)]">
@@ -98,7 +98,7 @@ export function MessageBubble({
         />
 
         {message.clarificationQuestion ? (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--accent-gold)]/35 bg-[var(--accent-gold-soft)] px-4 py-3 text-xs text-[var(--text-primary)]">
+          <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--accent-gold)]/40 bg-[#241B11]/85 px-4 py-3 text-xs text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md">
             <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-gold)]" />
             <div>
               <p className="font-semibold text-[var(--accent-gold)]">Quick clarification</p>
@@ -116,7 +116,7 @@ export function MessageBubble({
 
         {/* Genie Bubble (smooth typewriter reveal once text arrives; omit if same as clarification) */}
         {displayedText && !clarificationDuplicatesContent ? (
-          <div className="inline-block max-w-full rounded-2xl rounded-tl-sm border border-[#2E251D] bg-[#211B16] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)]">
+          <div className="inline-block max-w-full rounded-2xl rounded-tl-sm border border-white/[0.09] bg-[#1B1612]/85 px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[0_10px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
             <div>
               <FormattedMessageText content={displayedText} partial={isRevealing} />
               {isRevealing ? (
@@ -154,7 +154,7 @@ export function MessageBubble({
 
         {/* Order Preview & Explicit Approval Card */}
         {preview ? (
-          <Card className="rounded-2xl border-[var(--accent-gold)]/45 bg-[#1B1612] p-4">
+          <Card className="rounded-2xl border-[var(--accent-gold)]/45 bg-[#1B1612]/88 p-4 shadow-[0_14px_36px_rgba(0,0,0,0.42)] backdrop-blur-xl">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--accent-gold)]">
@@ -212,7 +212,14 @@ export function MessageBubble({
 
             {isLatest && !streaming ? (
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button className="rounded-full" size="md" onClick={() => onQuickSend("yes")}>
+                <Button
+                  className="rounded-full"
+                  size="md"
+                  onClick={() => {
+                    cartActions.requestOrderNotifications();
+                    onQuickSend("yes");
+                  }}
+                >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Approve &amp; Place Order
                 </Button>
@@ -231,7 +238,7 @@ export function MessageBubble({
 
         {/* Placed Order Card */}
         {message.placedOrder ? (
-          <Card className="rounded-2xl border-[#5B8A5A]/50 bg-[#5B8A5A]/10 p-4">
+          <Card className="rounded-2xl border-[#5B8A5A]/50 bg-[#182418]/86 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.38)] backdrop-blur-xl">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-[#9CC99B]" />

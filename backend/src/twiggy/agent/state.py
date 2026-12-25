@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
@@ -38,3 +38,7 @@ class GenieGraphState(TypedDict):
     total_tokens: int
     streamed_response: bool
     final_response: str
+    llm_ms: NotRequired[int]
+    mcp_ms: NotRequired[int]
+    past_orders_summary: NotRequired[str]
+    contextual_hint: NotRequired[str]

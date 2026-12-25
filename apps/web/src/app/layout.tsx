@@ -6,7 +6,7 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Twiggy Genie — Culinary Concierge",
+  title: "Twiggy Genie | Your Food Ordering Agent",
   description:
     "Editorial restaurant discovery and dietary-safe conversational ordering powered by Twiggy Genie.",
 };

@@ -7,7 +7,7 @@ const TERMINAL_STATUSES = new Set(["DELIVERED", "CANCELLED"]);
 export function useOrderPolling(
   activeOrder: OrderTrackResponse | null,
   refreshOrder: (orderId: string) => Promise<void>,
-  intervalMs = 6000,
+  intervalMs = 3000,
 ): void {
   const orderId = activeOrder?.order_id;
   const status = activeOrder?.status;

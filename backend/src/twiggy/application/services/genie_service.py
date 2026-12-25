@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import structlog
 from fastapi import FastAPI
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -14,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from twiggy.agent import GenieGraphState, get_compiled_genie_graph
 from twiggy.agent.mcp_client import MCPToolBridge
+from twiggy.agent.nodes import understand_intent
 from twiggy.application.services.cart_service import CartService
+from twiggy.application.services.contextual_service import (
+    build_genie_contextual_hint,
+    build_past_order_memory_summary,
+)
 from twiggy.config.settings import Settings
 from twiggy.domain.exceptions import EntityNotFoundError
 from twiggy.infrastructure.database.models import (
@@ -263,6 +270,8 @@ class GenieService:
         session_override: AsyncSession | None = None,
     ) -> GenieChatResponse:
         """Run one multi-turn Genie LangGraph execution using authenticated /mcp tools."""
+        turn_started = time.perf_counter()
+        db_started = time.perf_counter()
         active_session = session_override or self._session
         repo = ConversationRepository(active_session)
 
@@ -347,11 +356,26 @@ class GenieService:
             "total_tokens": 0,
             "streamed_response": False,
             "final_response": "",
+            "llm_ms": 0,
+            "mcp_ms": 0,
+            "past_orders_summary": "",
+            "contextual_hint": "",
         }
 
-        started = time.perf_counter()
+        pre_intent = await understand_intent(initial_state)
+        skip_mcp = bool(pre_intent.get("needs_clarification", False))
+        pre_intent_name = str(pre_intent.get("intent") or "")
+        if not skip_mcp and pre_intent_name not in ("confirm_order", "track_order", "cancel_order"):
+            past_summary, past_items = await build_past_order_memory_summary(active_session, user)
+            initial_state["past_orders_summary"] = past_summary
+            initial_state["contextual_hint"] = build_genie_contextual_hint(
+                user.city,
+                usuals_count=len(past_items),
+            )
+        db_prep_ms = max(1, int((time.perf_counter() - db_started) * 1000))
+
         title_task: asyncio.Task[str | None] | None = None
-        if needs_crunchy_title:
+        if needs_crunchy_title and not skip_mcp:
             title_task = asyncio.create_task(
                 self._llm_router.generate_short_title(
                     user_message=user_message,
@@ -360,37 +384,80 @@ class GenieService:
                 )
             )
 
-        async with MCPToolBridge.connect(
-            bearer_token=bearer_token,
-            settings=self._settings,
-            asgi_app=asgi_app,
-        ) as bridge:
-            tools = bridge.to_langchain_tools()
-            graph = get_compiled_genie_graph()
+        graph = get_compiled_genie_graph()
+        mcp_connect_ms = 0
+        if skip_mcp:
             run_config: RunnableConfig = {
                 "configurable": {
-                    "mcp_bridge": bridge,
-                    "tools": tools,
+                    "mcp_bridge": None,
+                    "tools": [],
                     "llm_router": self._llm_router,
                     "event_emitter": event_emitter,
                 }
             }
             final_state = await graph.ainvoke(initial_state, config=run_config)
+        else:
+            mcp_connect_started = time.perf_counter()
+            async with MCPToolBridge.connect(
+                bearer_token=bearer_token,
+                settings=self._settings,
+                asgi_app=asgi_app,
+            ) as bridge:
+                mcp_connect_ms = max(
+                    1, int((time.perf_counter() - mcp_connect_started) * 1000)
+                )
+                tools = bridge.to_langchain_tools()
+                run_config = {
+                    "configurable": {
+                        "mcp_bridge": bridge,
+                        "tools": tools,
+                        "llm_router": self._llm_router,
+                        "event_emitter": event_emitter,
+                    }
+                }
+                final_state = await graph.ainvoke(initial_state, config=run_config)
 
         gemini_title: str | None = None
         if title_task is not None:
             try:
-                gemini_title = await title_task
+                if bool(final_state.get("needs_clarification", False)):
+                    title_task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await title_task
+                else:
+                    gemini_title = await asyncio.wait_for(
+                        title_task,
+                        timeout=self._settings.genie_title_timeout_seconds,
+                    )
             except Exception:
+                if not title_task.done():
+                    title_task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await title_task
                 gemini_title = None
 
-        latency_ms = max(1, int((time.perf_counter() - started) * 1000))
         tool_records = [
             GenieToolCallRecord.model_validate(item)
             for item in (final_state.get("tool_calls_log") or [])
         ]
         pending_conf = final_state.get("pending_confirmation_id")
         final_text = str(final_state.get("final_response") or "").strip()
+
+        llm_ms = int(final_state.get("llm_ms") or 0)
+        mcp_ms = mcp_connect_ms + int(final_state.get("mcp_ms") or 0)
+        db_ms = db_prep_ms
+        latency_ms = max(1, int((time.perf_counter() - turn_started) * 1000))
+
+        structlog.get_logger(__name__).info(
+            "genie_turn_telemetry",
+            conversation_id=str(conv_id),
+            model=str(final_state.get("model_used") or self._settings.genie_primary_model),
+            total_ms=latency_ms,
+            llm_ms=llm_ms,
+            mcp_ms=mcp_ms,
+            db_ms=db_ms,
+            tool_calls=len(tool_records),
+        )
 
         usage = GenieUsageStats(
             model=str(final_state.get("model_used") or self._settings.genie_primary_model),
@@ -399,6 +466,9 @@ class GenieService:
             total_tokens=int(final_state.get("total_tokens") or 0),
             tool_calls_count=len(tool_records),
             latency_ms=latency_ms,
+            llm_ms=llm_ms,
+            mcp_ms=mcp_ms,
+            db_ms=db_ms,
         )
 
         recommendations = GenieCatalogRecommendations(
@@ -440,8 +510,19 @@ class GenieService:
         if conv_to_save is None:
             raise EntityNotFoundError("Conversation", str(conv_id))
         conv_to_save.title = final_title
+        saved_constraints = dict(final_state.get("extracted_constraints") or {})
+        if final_state.get("placed_order"):
+            for k in (
+                "cuisine",
+                "max_total",
+                "max_eta_minutes",
+                "spice_preference",
+                "min_spice",
+                "max_spice",
+            ):
+                saved_constraints.pop(k, None)
         conv_to_save.context_state = {
-            "extracted_constraints": dict(final_state.get("extracted_constraints") or {}),
+            "extracted_constraints": saved_constraints,
             "pending_confirmation_id": pending_conf,
             "pending_requires_high_value": response.requires_high_value_confirmation,
             "high_value_prompt_shown": bool(final_state.get("high_value_prompt_shown", False)),

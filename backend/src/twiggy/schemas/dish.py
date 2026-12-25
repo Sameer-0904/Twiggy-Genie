@@ -22,6 +22,8 @@ class DishItem(BaseModel):
     prep_minutes: int = Field(gt=0)
     rating: float
     estimated_eta_minutes: int | None = None
+    restaurant_name: str | None = None
+    cuisine: str | None = None
 
 
 class RestaurantMenuResponse(BaseModel):

@@ -31,6 +31,12 @@ from twiggy.schemas.genie import (
     GenieToolCallRecord,
     GenieUsageStats,
 )
+from twiggy.schemas.group_cart import (
+    GroupCartCreateRequest,
+    GroupCartItemAddRequest,
+    GroupCartItemResponse,
+    GroupCartResponse,
+)
 from twiggy.schemas.mcp import (
     MCPCartOutput,
     MCPDishResult,
@@ -49,6 +55,11 @@ from twiggy.schemas.order import (
     OrderResponse,
     OrderStatusEventResponse,
     OrderTrackResponse,
+)
+from twiggy.schemas.recommendations import (
+    ContextualRecommendationsResponse,
+    UsualFavoriteItem,
+    WeatherSnapshot,
 )
 from twiggy.schemas.restaurant import (
     RestaurantDetailResponse,
@@ -74,6 +85,7 @@ __all__ = [
     "ConversationDetailDTO",
     "ConversationMessageDTO",
     "ConversationSummaryDTO",
+    "ContextualRecommendationsResponse",
     "DishItem",
     "ErrorDetail",
     "ErrorResponse",
@@ -85,6 +97,10 @@ __all__ = [
     "GenieToolCallRecord",
     "GenieUsageStats",
     "GoogleOAuthUrlResponse",
+    "GroupCartCreateRequest",
+    "GroupCartItemAddRequest",
+    "GroupCartItemResponse",
+    "GroupCartResponse",
     "MCPCartOutput",
     "MCPDishResult",
     "MCPGetMenuOutput",
@@ -113,4 +129,6 @@ __all__ = [
     "UserAddressUpdateRequest",
     "UserProfileResponse",
     "UserProfileUpdateRequest",
+    "UsualFavoriteItem",
+    "WeatherSnapshot",
 ]

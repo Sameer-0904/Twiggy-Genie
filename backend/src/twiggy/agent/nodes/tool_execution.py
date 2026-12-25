@@ -109,7 +109,10 @@ async def execute_mcp_tools(
 ) -> dict[str, Any]:
     """Execute requested tool calls via authenticated Streamable HTTP /mcp client."""
     configurable = config.get("configurable", {})
-    bridge: MCPToolBridge = configurable["mcp_bridge"]
+    bridge: MCPToolBridge | None = configurable.get("mcp_bridge")
+    if bridge is None:
+        connector = configurable["mcp_connector"]
+        bridge, _ = await connector.ensure_connected()
     emitter: Callable[[dict[str, Any]], Awaitable[None]] | None = configurable.get("event_emitter")
 
     last_msg = state["messages"][-1]
@@ -468,15 +471,16 @@ async def execute_mcp_tools(
             elif tool_name in ("add_to_cart", "view_cart"):
                 active_cart = payload
                 rest_id = (payload.get("restaurant") or {}).get("id")
-                if rest_id:
+                has_items_now = bool(payload.get("items"))
+                if rest_id and has_items_now:
                     last_restaurant_id = str(rest_id)
+                elif not has_items_now and str(cleaned_args.get("action") or "") == "clear":
+                    last_restaurant_id = None
                 if tool_name == "add_to_cart":
-                    pending_confirmation_cleared = True
-                    if pending_confirmation_cleared:
-                        pending_conf = None
-                        pending_hv = False
-                        hv_prompt_shown = False
-                        pending_preview = None
+                    pending_conf = None
+                    pending_hv = False
+                    hv_prompt_shown = False
+                    pending_preview = None
                 if emitter is not None:
                     await emitter({"event": "cart_updated", "data": {"cart": payload}})
             elif tool_name == "preview_order":
@@ -501,15 +505,18 @@ async def execute_mcp_tools(
                 hv_prompt_shown = False
                 pending_preview = None
                 active_cart = None
+                last_restaurant_id = None
                 if emitter is not None:
                     await emitter({"event": "order_placed", "data": {"order": payload}})
                     await emitter({"event": "cart_updated", "data": {"cart": None}})
 
         tool_messages.append(ToolMessage(content=outcome.raw_json, tool_call_id=call_id))
 
+    step_mcp_ms = sum(int(entry.get("duration_ms") or 0) for entry in tool_logs)
     return {
         "messages": tool_messages,
         "tool_calls_log": tool_logs,
+        "mcp_ms": step_mcp_ms,
         "recommendations_restaurants": rec_restaurants[:6],
         "recommendations_dishes": rec_dishes[:12],
         "tool_rounds": state.get("tool_rounds", 0) + 1,

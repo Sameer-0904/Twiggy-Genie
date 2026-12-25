@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { genieApi } from "@/lib/api-client";
 import { streamGenieChat } from "@/lib/sse-client";
-import { cartActions } from "@/stores/cart-store";
+import { cartActions, registerOrderMilestoneHandler } from "@/stores/cart-store";
 import type {
   ConversationSummaryDTO,
   GenieCatalogRecommendations,
@@ -10,6 +10,7 @@ import type {
   GenieUsageStats,
   OrderPreviewResponse,
   OrderResponse,
+  OrderTrackResponse,
 } from "@/types/api";
 
 export interface GenieUIMessage {
@@ -49,6 +50,7 @@ const initialState: GenieState = {
 
 let state: GenieState = { ...initialState };
 let activeAbortController: AbortController | null = null;
+const pushedOrderMilestones = new Set<string>();
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -88,6 +90,33 @@ function mergeRecommendations(
 export const genieActions = {
   getSnapshot(): GenieState {
     return state;
+  },
+
+  pushLiveOrderStatusUpdate(order: OrderTrackResponse): void {
+    const milestoneKey = `${order.order_id}:${order.status}`;
+    if (pushedOrderMilestones.has(milestoneKey)) return;
+    pushedOrderMilestones.add(milestoneKey);
+
+    const statusLabels: Record<string, string> = {
+      ACCEPTED: `Kitchen accepted your order #${order.order_id} from ${order.restaurant_name}.`,
+      PREPARING: `${order.restaurant_name} is now preparing your order #${order.order_id} (~${order.estimated_eta_minutes}m ETA).`,
+      OUT_FOR_DELIVERY: `Courier picked up #${order.order_id} from ${order.restaurant_name} and is on the way!`,
+      DELIVERED: `Order #${order.order_id} from ${order.restaurant_name} has been delivered. Enjoy your meal!`,
+      CANCELLED: `Order #${order.order_id} from ${order.restaurant_name} has been cancelled.`,
+    };
+    const statusMsg = statusLabels[order.status];
+    if (!statusMsg) return;
+
+    const liveMsg: GenieUIMessage = {
+      id: `live-${order.order_id}-${order.status}`,
+      role: "assistant",
+      content: statusMsg,
+      createdAt: new Date().toISOString(),
+      toolCalls: [],
+      recommendations: EMPTY_REC,
+      isStreaming: false,
+    };
+    setState({ messages: [...state.messages, liveMsg] });
   },
 
   subscribe(listener: () => void): () => void {
@@ -339,6 +368,15 @@ export const genieActions = {
                 isStreaming: false,
               }));
               const resolvedTitle = finalPayload.conversation_title;
+              if (
+                finalPayload.tool_calls?.some(
+                  (t) =>
+                    (t.tool_name === "cancel_order" || t.tool_name === "track_order") &&
+                    t.status === "completed",
+                )
+              ) {
+                void cartActions.syncOrderIfActive();
+              }
               const updatedThreads = state.conversations.some(
                 (c) => c.id === finalPayload.conversation_id,
               )
@@ -430,4 +468,10 @@ export function useGenieStore(): GenieState {
     genieActions.getSnapshot,
     genieActions.getSnapshot,
   );
+}
+
+if (typeof window !== "undefined") {
+  registerOrderMilestoneHandler((order) => {
+    genieActions.pushLiveOrderStatusUpdate(order);
+  });
 }

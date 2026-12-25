@@ -27,7 +27,7 @@ class GenieToolCallRecord(BaseModel):
 
 
 class GenieUsageStats(BaseModel):
-    """Token, tool-call, and latency telemetry for observability and evaluations."""
+    """Token, tool-call, and stage latency telemetry for observability and evaluations."""
 
     model: str
     input_tokens: int = 0
@@ -35,6 +35,9 @@ class GenieUsageStats(BaseModel):
     total_tokens: int = 0
     tool_calls_count: int = 0
     latency_ms: int = 0
+    llm_ms: int = 0
+    mcp_ms: int = 0
+    db_ms: int = 0
 
 
 class GenieCatalogRecommendations(BaseModel):

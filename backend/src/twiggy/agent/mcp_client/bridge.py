@@ -239,3 +239,54 @@ class MCPToolBridge:
             return outcome.raw_json
 
         return _invoke
+
+
+class LazyMCPBridgeManager:
+    """Defer Streamable HTTP MCP connection until an agent turn needs MCP tools."""
+
+    def __init__(
+        self,
+        *,
+        bearer_token: str,
+        settings: Settings,
+        asgi_app: FastAPI | None = None,
+    ) -> None:
+        self._bearer_token = bearer_token
+        self._settings = settings
+        self._asgi_app = asgi_app
+        self._stack: AsyncExitStack | None = None
+        self._bridge: MCPToolBridge | None = None
+        self._tools: list[BaseTool] | None = None
+        self.connect_ms: int = 0
+
+    async def ensure_connected(self) -> tuple[MCPToolBridge, list[BaseTool]]:
+        """Open the authenticated Streamable HTTP session once and return bridge + tools."""
+        if self._bridge is not None and self._tools is not None:
+            return self._bridge, self._tools
+        started = time.perf_counter()
+        stack = AsyncExitStack()
+        try:
+            bridge = await stack.enter_async_context(
+                MCPToolBridge.connect(
+                    bearer_token=self._bearer_token,
+                    settings=self._settings,
+                    asgi_app=self._asgi_app,
+                )
+            )
+            tools = bridge.to_langchain_tools()
+        except Exception:
+            await stack.aclose()
+            raise
+        self._stack = stack
+        self._bridge = bridge
+        self._tools = tools
+        self.connect_ms = max(1, int((time.perf_counter() - started) * 1000))
+        return bridge, tools
+
+    async def aclose(self) -> None:
+        """Close the Streamable HTTP MCP session cleanly if it was opened."""
+        if self._stack is not None:
+            await self._stack.aclose()
+        self._stack = None
+        self._bridge = None
+        self._tools = None

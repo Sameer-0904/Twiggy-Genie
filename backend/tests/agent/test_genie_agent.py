@@ -934,3 +934,48 @@ async def test_genie_jain_plus_spicy_enforces_strict_filters(
         assert search_call["arguments"]["jain_only"] is True
         assert menu_call["arguments"]["jain_only"] is True
         assert menu_call["arguments"]["min_spice"] == 3
+
+
+async def test_genie_multi_turn_clarify_then_short_hinglish_dish_request(
+    mcp_app: FastAPI,
+    seeded_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    """Turn 1 vague Hinglish clarifies once; Turn 2 'Dabeli add kardo' must invoke MCP discovery."""
+    _ = seeded_session
+
+    def _responder(messages: list[BaseMessage], step: int) -> AIMessage:
+        _ = messages
+        if step == 1:
+            return _ai_tool("s1", "search_restaurants", {"city": "Mumbai", "query": "Dabeli"})
+        return _ai_text("Maine Mumbai ke options check kiye — yeh choices available hain.")
+
+    _install_scripted_router(mcp_app, test_settings, _responder)
+    token = await issue_eval_token(mcp_app, diet="veg", allergens=[], city="Mumbai", budget=500)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with (
+        mcp_app.router.lifespan_context(mcp_app),
+        AsyncClient(transport=ASGITransport(app=mcp_app), base_url="http://testserver") as client,
+    ):
+        t1 = await client.post(
+            "/api/v1/genie/chat/sync",
+            headers=headers,
+            json={"message": "kuch accha batao"},
+        )
+        assert t1.status_code == 200
+        d1 = t1.json()
+        assert d1["clarification_required"] is True
+        assert "Mumbai" in d1["message"]
+        conv_id = d1["conversation_id"]
+
+        t2 = await client.post(
+            "/api/v1/genie/chat/sync",
+            headers=headers,
+            json={"conversation_id": conv_id, "message": "Dabeli add kardo"},
+        )
+        assert t2.status_code == 200
+        d2 = t2.json()
+        assert d2["clarification_required"] is False
+        assert d2["usage"]["tool_calls_count"] == 1
+        assert d2["tool_calls"][0]["tool_name"] == "search_restaurants"

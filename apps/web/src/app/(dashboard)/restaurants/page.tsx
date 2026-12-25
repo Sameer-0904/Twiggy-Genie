@@ -79,27 +79,53 @@ export default function RestaurantsPage() {
     );
   }
 
+  const defaultCity = profile?.city || "Bengaluru";
+  const defaultVeg = profile?.diet === "veg" || profile?.diet === "jain";
+  const defaultJain = profile?.diet === "jain";
+
+  const hasCustomFilters =
+    Boolean(query.trim()) ||
+    Boolean(cuisine) ||
+    !openOnly ||
+    city !== defaultCity ||
+    sortBy !== "rating" ||
+    vegOnly !== defaultVeg ||
+    jainOnly !== defaultJain;
+
+  function handleResetFilters(): void {
+    setQuery("");
+    setCuisine("");
+    setCity(defaultCity);
+    setOpenOnly(true);
+    setVegOnly(defaultVeg);
+    setJainOnly(defaultJain);
+    setSortBy("rating");
+    setPage(1);
+  }
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl text-[var(--text-primary)]">
+          <h1 className="font-display text-2xl text-[var(--text-primary)] sm:text-3xl">
             Explore Kitchens
           </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Browse curated restaurants with real delivery ETA and dietary dish counts.
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)] sm:text-sm">
+            Verified menus filtered by ETA, spice, diet, and allergens.
           </p>
         </div>
         {pagination ? (
-          <Badge tone="gold">{pagination.total_items} matching restaurants</Badge>
+          <Badge tone="gold" className="px-3 py-1">
+            {pagination.total_items} kitchens
+          </Badge>
         ) : null}
       </div>
 
-      {/* Filters */}
-      <Card className="space-y-4 bg-[var(--bg-surface)] p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-5">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+      {/* Compact macOS Finder-Style Filter Bar */}
+      <div className="space-y-2.5 rounded-[22px] border border-white/[0.08] bg-[#16120F]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_28px_rgba(0,0,0,0.3)] backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="text"
               value={query}
@@ -107,32 +133,30 @@ export default function RestaurantsPage() {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search restaurant, cuisine, or dish..."
+              placeholder="Search restaurant, dish, or flavour..."
               aria-label="Search restaurants"
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.07] bg-[#0F0C0A] py-1.5 pl-8.5 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)]/70 focus:outline-none sm:text-sm"
             />
           </div>
 
-          <div className="md:col-span-3">
-            <select
-              value={city}
-              onChange={(e) => {
-                setCity(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by city"
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
-            >
-              {SUPPORTED_CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={city}
+            onChange={(e) => {
+              setCity(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter by city"
+            className="rounded-xl border border-white/[0.08] bg-[#1F1914] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] focus:border-[var(--accent-gold)]/70 focus:outline-none"
+          >
+            {SUPPORTED_CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
 
-          <div className="md:col-span-4 flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#1F1914] px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
             <select
               value={sortBy}
               onChange={(e) => {
@@ -140,17 +164,92 @@ export default function RestaurantsPage() {
                 setPage(1);
               }}
               aria-label="Sort restaurants"
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
+              className="bg-transparent text-xs font-medium text-[var(--text-primary)] focus:outline-none"
             >
-              <option value="rating">Top Rated</option>
-              <option value="eta">Fastest Delivery</option>
-              <option value="price_band">Price: Low to High</option>
+              <option value="rating" className="bg-[#1F1914]">
+                Top Rated
+              </option>
+              <option value="eta" className="bg-[#1F1914]">
+                Fastest ETA
+              </option>
+              <option value="price_band" className="bg-[#1F1914]">
+                Budget Friendly
+              </option>
             </select>
+          </div>
+
+          {/* Tactile Pill Toggles */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={openOnly}
+              onClick={() => {
+                setOpenOnly((v) => !v);
+                setPage(1);
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition-all active:scale-[0.97]",
+                openOnly
+                  ? "border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                  : "border-white/[0.08] bg-[#1B1612] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              Open now
+            </button>
+            <button
+              type="button"
+              aria-pressed={vegOnly}
+              onClick={() => {
+                setVegOnly((v) => {
+                  const next = !v;
+                  if (!next) setJainOnly(false);
+                  return next;
+                });
+                setPage(1);
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition-all active:scale-[0.97]",
+                vegOnly
+                  ? "border-[#5B8A5A]/50 bg-[#5B8A5A]/20 text-[#9CC99B] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                  : "border-white/[0.08] bg-[#1B1612] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              Pure Veg
+            </button>
+            <button
+              type="button"
+              aria-pressed={jainOnly}
+              onClick={() => {
+                setJainOnly((v) => {
+                  const next = !v;
+                  if (next) setVegOnly(true);
+                  return next;
+                });
+                setPage(1);
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition-all active:scale-[0.97]",
+                jainOnly
+                  ? "border-[#5B8A5A]/50 bg-[#5B8A5A]/20 text-[#9CC99B] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                  : "border-white/[0.08] bg-[#1B1612] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              Jain
+            </button>
+            {hasCustomFilters ? (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="rounded-full px-2.5 py-1 text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                Reset
+              </button>
+            ) : null}
           </div>
         </div>
 
-        {/* Cuisine Pills */}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Single-Line Scrollable Cuisine Capsule Rail */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => {
@@ -158,10 +257,10 @@ export default function RestaurantsPage() {
               setPage(1);
             }}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs transition-colors",
+              "shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-all active:scale-[0.97]",
               cuisine === ""
-                ? "border-[var(--accent-gold)]/50 bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                ? "border-[var(--accent-gold)]/55 bg-[var(--accent-gold)] text-[#14100C] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                : "border-white/[0.07] bg-[#1C1612] text-[var(--text-secondary)] hover:border-white/[0.15] hover:text-[var(--text-primary)]",
             )}
           >
             All Cuisines
@@ -175,58 +274,17 @@ export default function RestaurantsPage() {
                 setPage(1);
               }}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs transition-colors",
+                "shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-all active:scale-[0.97]",
                 cuisine === c
-                  ? "border-[var(--accent-gold)]/50 bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                  ? "border-[var(--accent-gold)]/55 bg-[var(--accent-gold)] text-[#14100C] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+                  : "border-white/[0.07] bg-[#1C1612] text-[var(--text-secondary)] hover:border-white/[0.15] hover:text-[var(--text-primary)]",
               )}
             >
               {c}
             </button>
           ))}
         </div>
-
-        {/* Dietary & Open Filters */}
-        <div className="flex flex-wrap items-center gap-4 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-secondary)]">
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={openOnly}
-              onChange={(e) => {
-                setOpenOnly(e.target.checked);
-                setPage(1);
-              }}
-              className="accent-[var(--accent-gold)]"
-            />
-            Open kitchens only
-          </label>
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={vegOnly}
-              onChange={(e) => {
-                setVegOnly(e.target.checked);
-                setPage(1);
-              }}
-              className="accent-[var(--diet-veg)]"
-            />
-            Vegetarian dishes
-          </label>
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={jainOnly}
-              onChange={(e) => {
-                setJainOnly(e.target.checked);
-                if (e.target.checked) setVegOnly(true);
-                setPage(1);
-              }}
-              className="accent-[var(--diet-veg)]"
-            />
-            Jain-friendly dishes
-          </label>
-        </div>
-      </Card>
+      </div>
 
       {error ? (
         <div className="rounded-xl border border-[#C94A4A]/40 bg-[var(--status-danger-soft)] p-4 text-sm text-[#F2A6A6]">

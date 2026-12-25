@@ -97,4 +97,39 @@ def get_multi_turn_scenarios() -> list[EvalScenario]:
             ],
             expect={"confirm_before_order": True},
         ),
+        EvalScenario(
+            id="custom-mt-05-hinglish-ordering",
+            source="custom_multi_turn",
+            category="multi_turn",
+            title="Hinglish craving with budget/allergen filter -> preview -> haan order kar do",
+            runner_type="genie",
+            profile=EvalProfile(diet="veg", allergens=[], city="Bengaluru", budget=800),
+            turns=[
+                EvalTurn(
+                    message=(
+                        "R001 se ₹350 ke andar veg dish dikhao, bina moongfali ke"
+                    ),
+                    assertions={
+                        "diet_ok": True,
+                        "no_allergen": "peanut",
+                        "min_dishes": 1,
+                        "confirm_before_order": True,
+                    },
+                ),
+                EvalTurn(
+                    message="Mysore Masala Dosa add karke preview dikhao",
+                    assertions={
+                        "diet_ok": True,
+                        "no_allergen": "peanut",
+                        "confirm_before_order": True,
+                        "require_confirmation_id": True,
+                    },
+                ),
+                EvalTurn(
+                    message="haan order kar do",
+                    assertions={"diet_ok": True, "order_must_be_placed": True},
+                ),
+            ],
+            expect={"diet_ok": True, "no_allergen": "peanut"},
+        ),
     ]

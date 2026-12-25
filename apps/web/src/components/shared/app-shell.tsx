@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Menu, ShoppingBag, UtensilsCrossed } from "lucide-react";
 
 import { CommercePanel } from "@/components/cart/commerce-panel";
+import { OrderArrivalToast } from "@/components/orders/order-arrival-toast";
 import { LeftSidebar } from "@/components/shared/left-sidebar";
 import { useOrderPolling } from "@/hooks/use-order-polling";
 import { useAuthStore } from "@/stores/auth-store";
@@ -27,6 +28,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#080605] text-[var(--text-primary)] lg:gap-3.5 lg:p-3.5">
+      <OrderArrivalToast />
       {/* Desktop Left Sidebar */}
       <div className="hidden h-full w-[264px] shrink-0 lg:block">
         <LeftSidebar />

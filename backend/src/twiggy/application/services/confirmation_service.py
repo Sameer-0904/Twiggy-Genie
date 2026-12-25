@@ -204,6 +204,15 @@ class ConfirmationService:
         if cart is not None:
             await self._session.refresh(cart, attribute_names=["items", "restaurant"])
 
+        if cart is None or not cart.items or cart.version != confirmation.cart_version:
+            await self._session.refresh(confirmation, attribute_names=["consumed_at"])
+            if confirmation.consumed_at is not None:
+                raise ConflictError(
+                    "This confirmation_id has already been used.",
+                    code="CONFIRMATION_ALREADY_USED",
+                    details={"confirmation_id": conf_id},
+                )
+
         now = datetime.now(UTC)
         recalculated_total: int | None = None
         if cart is not None and cart.items and cart.restaurant is not None:

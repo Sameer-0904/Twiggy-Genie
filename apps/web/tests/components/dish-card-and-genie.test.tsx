@@ -12,7 +12,10 @@ vi.mock("next/navigation", () => ({
 import { CommercePanel } from "@/components/cart/commerce-panel";
 import { DishCard } from "@/components/dishes/dish-card";
 import { MessageBubble } from "@/components/genie/message-bubbles/message-bubble";
+import { ToolActivityTrace } from "@/components/genie/tool-call-trace/tool-activity-trace";
+import { OrderArrivalToast } from "@/components/orders/order-arrival-toast";
 import { OrderTimeline } from "@/components/orders/order-timeline";
+import { ordersApi } from "@/lib/api-client";
 import { cartActions } from "@/stores/cart-store";
 import type { GenieUIMessage } from "@/stores/genie-store";
 import type { DishItem } from "@/types/api";
@@ -244,5 +247,84 @@ describe("DishCard & Genie MessageBubble Components", () => {
 
     expect(screen.getByText("Quick clarification")).toBeDefined();
     expect(screen.getAllByText(clarificationText)).toHaveLength(1);
+  });
+
+  it("renders shimmer text without dot when thinking and drives tracker cancel + delivery toast", async () => {
+    const { container } = render(<ToolActivityTrace toolCalls={[]} isStreaming={true} />);
+    const shimmerEl = container.querySelector(".genie-shimmer-text");
+    expect(shimmerEl).not.toBeNull();
+    expect(shimmerEl?.textContent).toContain("Understanding your craving...");
+    expect(container.querySelector(".animate-pulse")).toBeNull();
+
+    const baseTrack = {
+      order_id: "ORD-TRK99",
+      restaurant_id: "R001",
+      restaurant_name: "Chaat Hub 1",
+      status: "PLACED" as const,
+      estimated_eta_minutes: 25,
+      can_cancel: true,
+      placed_at: new Date().toISOString(),
+      accepted_at: null,
+      preparing_at: null,
+      out_for_delivery_at: null,
+      delivered_at: null,
+      cancelled_at: null,
+      timeline: [],
+    };
+
+    vi.spyOn(ordersApi, "track")
+      .mockResolvedValueOnce(baseTrack)
+      .mockResolvedValueOnce({ ...baseTrack, status: "CANCELLED", can_cancel: false });
+    const cancelSpy = vi.spyOn(ordersApi, "cancel").mockResolvedValue({
+      id: "ORD-TRK99",
+      user_id: "u1",
+      restaurant_id: "R001",
+      restaurant_name: "Chaat Hub 1",
+      status: "CANCELLED",
+      delivery_address: "MG Road",
+      delivery_city: "Bengaluru",
+      subtotal: 280,
+      delivery_fee: 40,
+      taxes: 14,
+      total_amount: 334,
+      estimated_eta_minutes: 25,
+      can_cancel: false,
+      notes: null,
+      cancellation_reason: "Cancelled by user",
+      placed_at: new Date().toISOString(),
+      accepted_at: null,
+      preparing_at: null,
+      out_for_delivery_at: null,
+      delivered_at: null,
+      cancelled_at: new Date().toISOString(),
+      items: [],
+      timeline: [],
+    });
+
+    await act(async () => {
+      await cartActions.refreshActiveOrder("ORD-TRK99");
+    });
+
+    render(<CommercePanel />);
+    expect(screen.getByText("🛵")).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Cancel Order/i }));
+    });
+    expect(cancelSpy).toHaveBeenCalledWith("ORD-TRK99", "Cancelled by user");
+    expect(screen.getByText("Order Cancelled")).toBeDefined();
+
+    // Test delivery arrival toast notification when transitioning to DELIVERED
+    vi.restoreAllMocks();
+    vi.spyOn(ordersApi, "track")
+      .mockResolvedValueOnce({ ...baseTrack, status: "OUT_FOR_DELIVERY", can_cancel: false })
+      .mockResolvedValueOnce({ ...baseTrack, status: "DELIVERED", can_cancel: false });
+
+    await act(async () => {
+      await cartActions.refreshActiveOrder("ORD-TRK99");
+      await cartActions.refreshActiveOrder("ORD-TRK99");
+    });
+    render(<OrderArrivalToast />);
+    expect(screen.getByText("Order Delivered!")).toBeDefined();
   });
 });

@@ -7,6 +7,7 @@ from twiggy.infrastructure.database.models.conversation import (
     ConversationModel,
 )
 from twiggy.infrastructure.database.models.dish import DishModel
+from twiggy.infrastructure.database.models.group_cart import GroupCartItemModel, GroupCartModel
 from twiggy.infrastructure.database.models.order import (
     OrderItemModel,
     OrderModel,
@@ -21,6 +22,8 @@ __all__ = [
     "ConversationMessageModel",
     "ConversationModel",
     "DishModel",
+    "GroupCartItemModel",
+    "GroupCartModel",
     "OrderConfirmationModel",
     "OrderItemModel",
     "OrderModel",

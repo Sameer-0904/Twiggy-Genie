@@ -60,6 +60,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes genie-shimmer-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+.genie-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    #8b7e70 0%,
+    #8b7e70 36%,
+    #ffe7b8 50%,
+    #8b7e70 64%,
+    #8b7e70 100%
+  );
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: genie-shimmer-sweep 1.75s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genie-shimmer-text {
+    background-image: none;
+    color: var(--text-primary);
+    -webkit-text-fill-color: var(--text-primary);
+    animation: none;
+  }
+}
+
 /* Subtle bespoke dark-walnut scrollbars */
 ::-webkit-scrollbar {
   width: 7px;

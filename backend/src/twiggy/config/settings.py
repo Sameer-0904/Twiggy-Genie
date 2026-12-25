@@ -56,8 +56,9 @@ class Settings(BaseSettings):
     genie_primary_model: str = "gemini-3.1-flash-lite"
     genie_fallback_model: str = "gemini-3.5-flash-lite"
     genie_temperature: float = 0.1
-    genie_timeout_seconds: int = 30
-    genie_max_retries: int = 2
+    genie_timeout_seconds: int = 16
+    genie_max_retries: int = 1
+    genie_title_timeout_seconds: float = 2.0
     genie_max_tool_rounds: int = 8
     genie_mcp_in_process: bool = True
     genie_mcp_url: str = "http://127.0.0.1:8000/mcp"

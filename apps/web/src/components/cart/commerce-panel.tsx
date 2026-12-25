@@ -10,21 +10,26 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   Minus,
   Plus,
   ShieldAlert,
   ShoppingBag,
   Trash2,
+  Users,
   X,
+  XCircle,
 } from "lucide-react";
 
 import { Badge, Button, Card, DietMarker, cn } from "@/components/ui/primitives";
 import { HIGH_VALUE_THRESHOLD_INR } from "@/config/constants";
+import { groupCartsApi } from "@/lib/api-client";
 import { resolveFoodImage } from "@/lib/food-images";
 import { ORDER_STEPS, formatDietLabel, formatInr, formatTimestampTime } from "@/lib/formatters";
 import { useAuthStore } from "@/stores/auth-store";
 import { cartActions, useCartStore } from "@/stores/cart-store";
 import { genieActions } from "@/stores/genie-store";
+import type { GroupCartResponse } from "@/types/api";
 
 interface CommercePanelProps {
   onCloseDrawer?: () => void;
@@ -38,15 +43,43 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
   const {
     cart,
     mutating,
+    orderMutating,
     preview,
     highValueConfirmRequiredStep,
     activeOrder,
     error,
+    orderError,
     conflictDishPending,
   } = useCartStore();
 
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
+  const [groupSession, setGroupSession] = useState<GroupCartResponse | null>(null);
+  const [groupLoading, setGroupLoading] = useState(false);
+  const [groupCopied, setGroupCopied] = useState(false);
   const previewExpiry = preview?.expires_at ?? null;
+
+  async function handleStartGroupOrder(): Promise<void> {
+    setGroupLoading(true);
+    try {
+      const created = await groupCartsApi.create({
+        title: cart?.restaurant ? `${cart.restaurant.name} Group` : "Group Feast",
+        restaurant_id: cart?.restaurant?.id || null,
+      });
+      setGroupSession(created);
+    } catch {
+      // Errors surfaced calmly if user cart unavailable
+    } finally {
+      setGroupLoading(false);
+    }
+  }
+
+  async function handleCopyGroupLink(): Promise<void> {
+    if (!groupSession || typeof window === "undefined") return;
+    const shareUrl = `${window.location.origin}/group/${groupSession.share_code}`;
+    await navigator.clipboard.writeText(shareUrl);
+    setGroupCopied(true);
+    window.setTimeout(() => setGroupCopied(false), 1600);
+  }
 
   useEffect(() => {
     if (!previewExpiry) return;
@@ -69,6 +102,23 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
   const activeStepIdx = activeOrder
     ? ORDER_STEPS.findIndex((s) => s.status === activeOrder.status)
     : -1;
+
+  const riderMeta = (() => {
+    switch (activeOrder?.status) {
+      case "PLACED":
+        return { progress: 12, label: "Order placed · Waiting for kitchen" };
+      case "ACCEPTED":
+        return { progress: 32, label: "Kitchen accepted · Prep starting" };
+      case "PREPARING":
+        return { progress: 58, label: "Chef is preparing your dishes" };
+      case "OUT_FOR_DELIVERY":
+        return { progress: 84, label: "Rider is speeding to your doorstep!" };
+      case "DELIVERED":
+        return { progress: 100, label: "Arrived! Enjoy your meal" };
+      default:
+        return { progress: 0, label: "" };
+    }
+  })();
 
   function handleHotAndFreshClick(): void {
     genieActions.startNewConversation();
@@ -110,17 +160,54 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
               Your Cart ({cart?.item_count ?? 0})
             </h2>
-            {cart && cart.items.length > 0 ? (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={mutating}
-                onClick={() => void cartActions.clearCart()}
-                className="text-xs text-[var(--text-secondary)] hover:text-[#F2A6A6]"
+                disabled={groupLoading}
+                onClick={() => void handleStartGroupOrder()}
+                title="Start shareable group order link"
+                className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#211A15] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-gold)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-all hover:border-[var(--accent-gold)]/50 active:scale-[0.97]"
               >
-                Clear All
+                <Users className="h-3 w-3" />
+                Group Link
               </button>
-            ) : null}
+              {cart && cart.items.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={mutating}
+                  onClick={() => void cartActions.clearCart()}
+                  className="text-xs text-[var(--text-secondary)] hover:text-[#F2A6A6]"
+                >
+                  Clear All
+                </button>
+              ) : null}
+            </div>
           </div>
+
+          {groupSession ? (
+            <div className="mt-3 space-y-2 rounded-2xl border border-[var(--accent-gold)]/35 bg-[#15110D] p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[var(--accent-gold)]">
+                  Group Link Ready ({groupSession.share_code})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyGroupLink()}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#211A15] px-2.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                >
+                  {groupCopied ? <Check className="h-3 w-3 text-[#9CC99B]" /> : <Copy className="h-3 w-3" />}
+                  {groupCopied ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <Link
+                href={`/group/${groupSession.share_code}`}
+                onClick={onCloseDrawer}
+                className="block truncate text-[11px] text-[var(--text-secondary)] underline hover:text-white"
+              >
+                Open /group/{groupSession.share_code} →
+              </Link>
+            </div>
+          ) : null}
 
           {error ? (
             <div
@@ -378,7 +465,7 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
           )}
         </Card>
 
-        {/* Card 2: Vertical Connected Order Tracker */}
+        {/* Card 2: Vertical Connected Order Tracker + Animated Delivery Rider */}
         <Card className="rounded-2xl border-[var(--border-subtle)] bg-[#191410] p-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">Order Tracker</h3>
@@ -391,13 +478,94 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
             )}
           </div>
 
+          {orderError ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-[#C94A4A]/45 bg-[var(--status-danger-soft)] p-2.5 text-xs text-[#F2A6A6]"
+            >
+              {orderError}
+            </div>
+          ) : null}
+
           {!activeOrder ? (
             <p className="mt-3 text-xs text-[var(--text-secondary)]">
               Place an order to watch kitchen prep and delivery ETA progress live here.
             </p>
+          ) : activeOrder.status === "CANCELLED" ? (
+            <div className="mt-3 space-y-3">
+              <div className="flex items-start gap-2.5 rounded-xl border border-[#C94A4A]/40 bg-[var(--status-danger-soft)] p-3 text-xs text-[#F2A6A6]">
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-semibold">Order Cancelled</p>
+                  <p className="mt-0.5 text-[11px] text-[#F2A6A6]/90">
+                    {activeOrder.restaurant_name} · cancelled before kitchen prep.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => cartActions.dismissActiveOrder()}
+                  className="text-[var(--text-secondary)] hover:text-white"
+                >
+                  Dismiss
+                </button>
+                <Link
+                  href="/orders"
+                  onClick={onCloseDrawer}
+                  className="font-medium text-[var(--accent-gold)] hover:underline"
+                >
+                  Full View
+                </Link>
+              </div>
+            </div>
           ) : (
-            <div className="mt-4">
-              <div className="relative space-y-4 pl-6">
+            <div className="mt-3.5 space-y-4">
+              {/* Live Delivery Scooter Highway Strip */}
+              <div className="rounded-xl border border-white/[0.07] bg-[#14100D] px-3 py-2.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-[var(--accent-gold)]">
+                    {riderMeta.label}
+                  </span>
+                  {activeOrder.status !== "DELIVERED" ? (
+                    <span className="font-mono-tabular shrink-0 text-[var(--text-secondary)]">
+                      ~{activeOrder.estimated_eta_minutes}m
+                    </span>
+                  ) : null}
+                </div>
+                <div className="relative mt-1.5 flex items-center justify-between pt-5">
+                  <span
+                    title={activeOrder.restaurant_name}
+                    className="relative z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-[#231B14] text-[11px]"
+                  >
+                    🍳
+                  </span>
+                  <div className="relative mx-2 h-1.5 flex-1 overflow-visible rounded-full bg-[#2B221A]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#C88F3A] to-[#F3C572] transition-all duration-700 ease-out"
+                      style={{ width: `${riderMeta.progress}%` }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "absolute -top-5 -translate-x-1/2 select-none text-base leading-none transition-[left] duration-700 ease-out",
+                        activeOrder.status !== "DELIVERED" && "animate-bounce",
+                      )}
+                      style={{ left: `${riderMeta.progress}%` }}
+                    >
+                      <span className="inline-block -scale-x-100">🛵</span>
+                    </span>
+                  </div>
+                  <span
+                    title="Delivery destination"
+                    className="relative z-10 flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-[#231B14] text-[11px]"
+                  >
+                    🏠
+                  </span>
+                </div>
+              </div>
+
+              <div className="relative space-y-3.5 pl-6">
                 <div
                   aria-hidden="true"
                   className="absolute bottom-2 left-[10px] top-2 w-[2px] bg-[#2F261E]"
@@ -429,7 +597,9 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                           )}
                         >
                           {step.status === "PLACED"
-                            ? "Order Placed"
+                            ? activeOrder.status === "ACCEPTED"
+                              ? "Order Accepted by Kitchen"
+                              : "Order Placed"
                             : step.status === "PREPARING"
                               ? "Preparing Your Food"
                               : step.status === "OUT_FOR_DELIVERY"
@@ -447,24 +617,32 @@ export function CommercePanel({ onCloseDrawer, showClose = false }: CommercePane
                 })}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-xs">
-                <span className="text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
+                <span className="truncate text-[var(--text-secondary)]">
                   {activeOrder.restaurant_name} (~{activeOrder.estimated_eta_minutes}m)
                 </span>
                 <div className="flex items-center gap-2">
                   {activeOrder.can_cancel ? (
                     <button
                       type="button"
-                      disabled={mutating}
+                      disabled={orderMutating}
                       onClick={() =>
                         void cartActions.cancelActiveOrder(
                           activeOrder.order_id,
                           "Cancelled by user",
                         )
                       }
-                      className="text-[#F2A6A6] hover:underline"
+                      className="rounded-full border border-[#C94A4A]/45 bg-[#C94A4A]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#F2A6A6] transition-colors hover:bg-[#C94A4A]/25 disabled:opacity-50"
                     >
-                      Cancel
+                      {orderMutating ? "Cancelling..." : "Cancel Order"}
+                    </button>
+                  ) : activeOrder.status === "DELIVERED" ? (
+                    <button
+                      type="button"
+                      onClick={() => cartActions.dismissActiveOrder()}
+                      className="text-[11px] text-[var(--text-secondary)] hover:text-white"
+                    >
+                      Dismiss
                     </button>
                   ) : null}
                   <Link

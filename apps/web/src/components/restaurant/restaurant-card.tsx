@@ -43,12 +43,12 @@ export function RestaurantCard({ restaurant, onAskGenie }: RestaurantCardProps) 
         </div>
 
         <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs text-white">
-          <span className="inline-flex items-center gap-1 rounded bg-[#0F0D0B]/80 px-2 py-0.5 font-medium">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#0E0B09]/75 px-2.5 py-0.5 font-medium backdrop-blur-md">
             <Star className="h-3 w-3 fill-[var(--accent-gold)] text-[var(--accent-gold)]" />
             {restaurant.rating.toFixed(1)}
           </span>
           {restaurant.estimated_min_eta_minutes ? (
-            <span className="inline-flex items-center gap-1 rounded bg-[#0F0D0B]/80 px-2 py-0.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#0E0B09]/75 px-2.5 py-0.5 backdrop-blur-md">
               <Clock className="h-3 w-3 text-[var(--accent-gold)]" />
               {restaurant.estimated_min_eta_minutes} mins
             </span>
@@ -88,7 +88,7 @@ export function RestaurantCard({ restaurant, onAskGenie }: RestaurantCardProps) 
         <div className="mt-auto flex items-center gap-2 pt-4">
           <Link
             href={`/restaurants/${restaurant.id}`}
-            className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-center text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-card)]"
+            className="flex-1 rounded-xl border border-white/[0.09] bg-[#16120F] px-3 py-1.5 text-center text-xs font-medium text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-all hover:border-white/[0.18] hover:bg-[var(--bg-card-hover)] active:scale-[0.98]"
           >
             Browse Menu
           </Link>

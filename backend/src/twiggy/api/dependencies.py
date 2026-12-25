@@ -11,7 +11,9 @@ from twiggy.application.services import (
     AuthService,
     CartService,
     ConfirmationService,
+    ContextualService,
     GenieService,
+    GroupCartService,
     MenuService,
     OrderService,
     RestaurantService,
@@ -119,3 +121,17 @@ def get_genie_service(
 ) -> GenieService:
     """Provide a GenieService bound to the request database session and LLM router."""
     return GenieService(session, settings, llm_router=llm_router)
+
+
+def get_group_cart_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> GroupCartService:
+    """Provide a GroupCartService bound to the current request database session."""
+    return GroupCartService(session)
+
+
+def get_contextual_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ContextualService:
+    """Provide a ContextualService bound to the current request database session."""
+    return ContextualService(session)

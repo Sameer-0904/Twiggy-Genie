@@ -44,9 +44,10 @@ export function ToolActivityTrace({
 
   if ((!toolCalls || toolCalls.length === 0) && isStreaming) {
     return (
-      <div className="mb-1 inline-flex items-center gap-2 py-1 text-xs text-[var(--text-secondary)]">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent-gold)]" />
-        <span className="italic text-[var(--text-primary)]">Understanding your craving...</span>
+      <div className="mb-1 inline-flex items-center py-1 text-xs">
+        <span className="genie-shimmer-text font-medium italic">
+          Understanding your craving...
+        </span>
       </div>
     );
   }
@@ -64,15 +65,17 @@ export function ToolActivityTrace({
         onClick={() => setExpanded((v) => !v)}
         className="group inline-flex items-center gap-2 rounded-full py-1 text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
       >
-        {hasRunning || isStreaming ? (
-          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent-gold)]" />
-        ) : hasFailure ? (
+        {hasRunning || isStreaming ? null : hasFailure ? (
           <AlertCircle className="h-3.5 w-3.5 text-[#E8B872]" />
         ) : (
           <Check className="h-3.5 w-3.5 text-[var(--diet-veg)]" />
         )}
 
-        <span className={cn((hasRunning || isStreaming) && "italic text-[var(--text-primary)]")}>
+        <span
+          className={cn(
+            (hasRunning || isStreaming) && "genie-shimmer-text font-medium italic",
+          )}
+        >
           {hasRunning
             ? `${formatToolHumanActivity(activeCall.tool_name)}...`
             : isStreaming

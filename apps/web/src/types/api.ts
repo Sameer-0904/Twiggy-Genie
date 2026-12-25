@@ -282,6 +282,72 @@ export interface GenieUsageStats {
   total_tokens: number;
   tool_calls_count: number;
   latency_ms: number;
+  llm_ms?: number;
+  mcp_ms?: number;
+  db_ms?: number;
+}
+
+export interface WeatherSnapshot {
+  city: string;
+  temperature_c: number;
+  condition: string;
+  is_rainy: boolean;
+  source: string;
+}
+
+export interface UsualFavoriteItem {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  order_count: number;
+  price: number;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
+}
+
+export interface ContextualRecommendationsResponse {
+  meal_window: string;
+  greeting: string;
+  context_label: string;
+  weather: WeatherSnapshot | null;
+  time_prompts: string[];
+  usual_favorites: UsualFavoriteItem[];
+  contextual_dishes: DishItem[];
+}
+
+export interface GroupCartItemResponse {
+  id: string;
+  dish_id: string;
+  dish_name: string;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  participant_name: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  note: string | null;
+}
+
+export interface GroupCartResponse {
+  id: string;
+  share_code: string;
+  title: string;
+  status: "OPEN" | "LOCKED" | "CLOSED";
+  host_label: string;
+  host_city: string;
+  host_diet: DietaryPreference;
+  host_allergens: string[];
+  is_owner: boolean;
+  restaurant: CartRestaurantSummary | null;
+  items: GroupCartItemResponse[];
+  participant_count: number;
+  item_count: number;
+  subtotal: number;
+  expires_at: string;
+  created_at: string;
 }
 
 export interface GenieChatResponse {

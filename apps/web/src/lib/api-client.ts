@@ -4,9 +4,11 @@ import type {
   ApiErrorEnvelope,
   AuthenticatedUserResponse,
   CartResponse,
+  ContextualRecommendationsResponse,
   ConversationDetailDTO,
   ConversationSummaryDTO,
   GoogleOAuthUrlResponse,
+  GroupCartResponse,
   OrderListResponse,
   OrderPreviewResponse,
   OrderResponse,
@@ -283,4 +285,45 @@ export const genieApi = {
     apiFetch<void>(`/api/v1/genie/conversations/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+};
+
+export const recommendationsApi = {
+  getContextual: (params: { client_hour?: number; include_weather?: boolean; limit?: number } = {}) =>
+    apiFetch<ContextualRecommendationsResponse>(
+      `/api/v1/recommendations/contextual${buildQuery(params)}`,
+    ),
+};
+
+export const groupCartsApi = {
+  create: (payload: { title: string; restaurant_id?: string | null }) =>
+    apiFetch<GroupCartResponse>("/api/v1/group-carts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getByCode: (shareCode: string) =>
+    apiFetch<GroupCartResponse>(`/api/v1/group-carts/${encodeURIComponent(shareCode)}`, {
+      skipAuthRedirect: true,
+    }),
+  addItem: (
+    shareCode: string,
+    payload: { dish_id: string; participant_name: string; quantity?: number; note?: string | null },
+  ) =>
+    apiFetch<GroupCartResponse>(`/api/v1/group-carts/${encodeURIComponent(shareCode)}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    }),
+  removeItem: (shareCode: string, itemId: string, participantName?: string) =>
+    apiFetch<GroupCartResponse>(
+      `/api/v1/group-carts/${encodeURIComponent(shareCode)}/items/${encodeURIComponent(itemId)}${buildQuery({ participant_name: participantName })}`,
+      {
+        method: "DELETE",
+        skipAuthRedirect: true,
+      },
+    ),
+  syncToCart: (shareCode: string) =>
+    apiFetch<CartResponse>(
+      `/api/v1/group-carts/${encodeURIComponent(shareCode)}/sync-to-cart`,
+      { method: "POST" },
+    ),
 };

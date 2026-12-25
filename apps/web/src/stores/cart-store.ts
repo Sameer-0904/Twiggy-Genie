@@ -8,14 +8,24 @@ import type {
   OrderTrackResponse,
 } from "@/types/api";
 
+export interface OrderArrivalNotice {
+  orderId: string;
+  restaurantName: string;
+  status: "OUT_FOR_DELIVERY" | "DELIVERED";
+  etaMinutes: number;
+}
+
 export interface CartState {
   cart: CartResponse | null;
   loading: boolean;
   mutating: boolean;
+  orderMutating: boolean;
   preview: OrderPreviewResponse | null;
   highValueConfirmRequiredStep: boolean;
   activeOrder: OrderTrackResponse | null;
+  arrivalNotice: OrderArrivalNotice | null;
   error: string | null;
+  orderError: string | null;
   conflictDishPending: { dishId: string; dishName: string } | null;
 }
 
@@ -23,15 +33,26 @@ const initialState: CartState = {
   cart: null,
   loading: false,
   mutating: false,
+  orderMutating: false,
   preview: null,
   highValueConfirmRequiredStep: false,
   activeOrder: null,
+  arrivalNotice: null,
   error: null,
+  orderError: null,
   conflictDishPending: null,
 };
 
 let state: CartState = { ...initialState };
 const listeners = new Set<() => void>();
+const milestoneHandlers = new Set<(order: OrderTrackResponse) => void>();
+
+export function registerOrderMilestoneHandler(
+  handler: (order: OrderTrackResponse) => void,
+): () => void {
+  milestoneHandlers.add(handler);
+  return () => milestoneHandlers.delete(handler);
+}
 
 function emit(): void {
   for (const listener of listeners) {
@@ -60,6 +81,21 @@ export const cartActions = {
     return () => listeners.delete(listener);
   },
 
+  requestOrderNotifications(): void {
+    if (typeof window === "undefined" || typeof Notification === "undefined") return;
+    if (Notification.permission === "default") {
+      void Notification.requestPermission().catch(() => {});
+    }
+  },
+
+  dismissArrivalNotice(): void {
+    setState({ arrivalNotice: null });
+  },
+
+  dismissActiveOrder(): void {
+    setState({ activeOrder: null, orderError: null, arrivalNotice: null });
+  },
+
   async loadCart(): Promise<void> {
     setState({ loading: true, error: null });
     try {
@@ -79,9 +115,9 @@ export const cartActions = {
       const active = list.items.find((o) => !TERMINAL_ORDER_STATUSES.has(o.status));
       if (active) {
         const tracked = await ordersApi.track(active.id);
-        setState({ activeOrder: tracked });
+        setState({ activeOrder: tracked, orderError: null });
       } else {
-        setState({ activeOrder: null });
+        setState({ activeOrder: null, orderError: null });
       }
     } catch {
       // Non-critical initial sync failure
@@ -112,9 +148,18 @@ export const cartActions = {
       preview: null,
       highValueConfirmRequiredStep: false,
       error: null,
+      orderError: null,
     });
     if (orderId) {
       await cartActions.refreshActiveOrder(orderId);
+    }
+  },
+
+  async syncOrderIfActive(): Promise<void> {
+    if (state.activeOrder?.order_id) {
+      await cartActions.refreshActiveOrder(state.activeOrder.order_id);
+    } else {
+      await cartActions.loadLatestActiveOrder();
     }
   },
 
@@ -246,7 +291,8 @@ export const cartActions = {
       return { status: "need_high_value_confirm" };
     }
 
-    setState({ mutating: true, error: null });
+    cartActions.requestOrderNotifications();
+    setState({ mutating: true, error: null, orderError: null });
     try {
       const order = await ordersApi.confirm({
         confirmation_id: state.preview.confirmation_id,
@@ -272,24 +318,49 @@ export const cartActions = {
 
   async refreshActiveOrder(orderId: string): Promise<void> {
     try {
+      const prevStatus = state.activeOrder?.order_id === orderId ? state.activeOrder.status : null;
       const tracked = await ordersApi.track(orderId);
-      setState({ activeOrder: tracked });
+      const nextArrival =
+        prevStatus &&
+        prevStatus !== tracked.status &&
+        (tracked.status === "OUT_FOR_DELIVERY" || tracked.status === "DELIVERED")
+          ? {
+              orderId: tracked.order_id,
+              restaurantName: tracked.restaurant_name,
+              status: tracked.status,
+              etaMinutes: tracked.estimated_eta_minutes,
+            }
+          : state.arrivalNotice;
+
+      setState({
+        activeOrder: tracked,
+        orderError: null,
+        arrivalNotice: nextArrival,
+      });
+      if (prevStatus && prevStatus !== tracked.status) {
+        for (const handler of milestoneHandlers) {
+          handler(tracked);
+        }
+      }
     } catch {
       // Retain existing state cleanly on transient polling error
     }
   },
 
   async cancelActiveOrder(orderId: string, reason?: string): Promise<void> {
-    setState({ mutating: true, error: null });
+    setState({ orderMutating: true, orderError: null });
     try {
       await ordersApi.cancel(orderId, reason);
       const tracked = await ordersApi.track(orderId);
-      setState({ activeOrder: tracked, mutating: false });
+      setState({ activeOrder: tracked, orderMutating: false, orderError: null });
     } catch (err) {
-      setState({
-        mutating: false,
-        error: err instanceof Error ? err.message : "Could not cancel order",
-      });
+      const message = err instanceof Error ? err.message : "Could not cancel order";
+      try {
+        const latest = await ordersApi.track(orderId);
+        setState({ activeOrder: latest, orderMutating: false, orderError: message });
+      } catch {
+        setState({ orderMutating: false, orderError: message });
+      }
     }
   },
 
