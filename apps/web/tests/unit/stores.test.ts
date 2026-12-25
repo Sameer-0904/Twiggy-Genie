@@ -232,5 +232,33 @@ describe("Cart Store Safety & Conflict Handling", () => {
     );
     expect(cartActions.getSnapshot().cart?.item_count).toBe(2);
     expect(cartActions.getSnapshot().error).toBe("Kitchen closed.");
+
+    // Clear All must call DELETE /api/v1/carts (not /api/v1/carts/current)
+    const emptyCleared: CartResponse = {
+      cart_id: "c-1",
+      version: 3,
+      restaurant: null,
+      items: [],
+      item_count: 0,
+      subtotal: 0,
+      delivery_fee: 0,
+      taxes: 0,
+      total_amount: 0,
+      estimated_eta_minutes: null,
+      restaurant_is_open: null,
+      budget_exceeded: false,
+    };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(emptyCleared), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await cartActions.clearCart();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/carts$/),
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(cartActions.getSnapshot().cart?.item_count).toBe(0);
   });
 });

@@ -56,8 +56,13 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
   }, [conversationId, router]);
 
   useEffect(() => {
-    if (typeof endRef.current?.scrollIntoView === "function") {
-      endRef.current.scrollIntoView({ behavior: "smooth" });
+    if (messages.length === 0) return;
+    const container = scrollAreaRef.current;
+    if (!container) return;
+    if (typeof container.scrollTo === "function") {
+      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+    } else {
+      container.scrollTop = container.scrollHeight;
     }
   }, [messages.length, streaming]);
 
@@ -110,7 +115,7 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
   ];
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-[#120E0B]">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#120E0B]">
       {/* Full-Workspace Culinary Background Banner */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
         <Image
@@ -175,15 +180,20 @@ export function GenieWorkspace({ conversationId }: GenieWorkspaceProps) {
         </div>
       </header>
 
-      {/* Transparent Scrollable Chat Foreground Over Full Banner */}
+      {/* Transparent Chat Foreground Over Full Banner (Scrolls only when messages exist) */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={scrollAreaRef}
-          className="flex-1 overflow-y-auto px-4 pb-3 pt-2 sm:px-8 sm:pb-6 sm:pt-3 [mask-image:linear-gradient(to_bottom,transparent_0px,black_16px,black_calc(100%-8px),transparent_100%)]"
+          data-testid="genie-scroll-area"
+          className={
+            hasConversation
+              ? "flex-1 overflow-y-auto overscroll-contain px-4 pb-3 pt-2 sm:px-8 sm:pb-6 sm:pt-3 [mask-image:linear-gradient(to_bottom,transparent_0px,black_16px,black_calc(100%-8px),transparent_100%)]"
+              : "flex flex-1 flex-col justify-center overflow-hidden px-4 py-1.5 sm:px-8 sm:py-4"
+          }
         >
-          <div className="mx-auto max-w-4xl space-y-4 sm:space-y-5">
+          <div className="mx-auto w-full max-w-4xl space-y-3 sm:space-y-5">
             {!hasConversation ? (
-              <div className="space-y-3 rounded-[22px] border border-white/[0.1] bg-[#18130F]/78 p-4 text-center shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl sm:space-y-4 sm:p-7">
+              <div className="space-y-2.5 rounded-[22px] border border-white/[0.1] bg-[#18130F]/78 p-3.5 text-center shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl sm:space-y-4 sm:p-7">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-gold)]">
                   {contextual ? `${contextual.greeting} · Try asking Genie` : "Try asking Genie"}
                 </p>

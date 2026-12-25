@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { Menu, ShoppingBag, UtensilsCrossed } from "lucide-react";
 
 import { CommercePanel } from "@/components/cart/commerce-panel";
@@ -12,6 +13,8 @@ import { cartActions, useCartStore } from "@/stores/cart-store";
 import { genieActions } from "@/stores/genie-store";
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname() ?? "";
+  const isGenieRoute = pathname === "/genie" || pathname.startsWith("/genie/");
   const { profile } = useAuthStore();
   const { cart, activeOrder } = useCartStore();
   const [navOpen, setNavOpen] = useState(false);
@@ -27,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useOrderPolling(activeOrder, cartActions.refreshActiveOrder);
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#080605] text-[var(--text-primary)] lg:gap-3.5 lg:p-3.5">
+    <div className="fixed inset-0 flex h-dvh w-full overflow-hidden overscroll-none bg-[#080605] text-[var(--text-primary)] lg:gap-3.5 lg:p-3.5">
       <OrderArrivalToast />
       {/* Desktop Left Sidebar */}
       <div className="hidden h-full w-[264px] shrink-0 lg:block">
@@ -69,7 +72,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main
+          className={
+            isGenieRoute
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          }
+        >
+          {children}
+        </main>
       </div>
 
       {/* Desktop Right Commerce Panel */}

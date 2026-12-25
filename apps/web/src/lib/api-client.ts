@@ -241,7 +241,7 @@ export const cartsApi = {
       method: "DELETE",
     }),
   clear: () =>
-    apiFetch<CartResponse>("/api/v1/carts/current", {
+    apiFetch<CartResponse>("/api/v1/carts", {
       method: "DELETE",
     }),
 };

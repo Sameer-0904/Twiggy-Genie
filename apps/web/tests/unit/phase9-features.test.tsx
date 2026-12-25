@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -49,7 +49,9 @@ describe("Phase 9 Live Order Chat Tracking", () => {
       contextual_dishes: [],
     });
 
-    render(<GenieWorkspace />);
+    const { rerender } = render(<GenieWorkspace />);
+    expect(screen.getByTestId("genie-scroll-area").className).toContain("overflow-hidden");
+    expect(screen.getByTestId("genie-scroll-area").className).not.toContain("overflow-y-auto");
     expect(screen.getByPlaceholderText("Ask Genie")).toBeDefined();
     expect(screen.queryByPlaceholderText(/Ask in English/i)).toBeNull();
     const chipOne = await screen.findByRole("button", { name: "Prompt One" });
@@ -57,6 +59,26 @@ describe("Phase 9 Live Order Chat Tracking", () => {
     expect(screen.getByRole("button", { name: "Prompt Two" })).toBeDefined();
     expect(screen.getByRole("button", { name: /Hinglish: Kuch teekha/i })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Prompt Three" })).toBeNull();
+
+    await act(async () => {
+      genieActions.pushLiveOrderStatusUpdate({
+        order_id: "ORD-SCROLL-1",
+        restaurant_id: "R001",
+        restaurant_name: "Chaat Hub 1",
+        status: "ACCEPTED",
+        estimated_eta_minutes: 25,
+        can_cancel: true,
+        placed_at: new Date().toISOString(),
+        accepted_at: null,
+        preparing_at: null,
+        out_for_delivery_at: null,
+        delivered_at: null,
+        cancelled_at: null,
+        timeline: [],
+      });
+    });
+    rerender(<GenieWorkspace />);
+    expect(screen.getByTestId("genie-scroll-area").className).toContain("overflow-y-auto");
   });
 
   it("pushes deduplicated live order status milestones into Genie chat (G3)", () => {
