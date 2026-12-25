@@ -50,12 +50,15 @@
 | [Key Features](#key-features) | Concierge intelligence, group links, Hinglish mirroring, and optimistic cart |
 | [Try These Genie Prompts](#try-these-genie-prompts) | Ready-to-copy English and Hinglish multi-turn prompts for judges |
 | [Product Showcase](#product-showcase) | Editorial imagery, dish cards, plating narrative, and live UI capture slots |
-| [System Architecture](#system-architecture) | End-to-end Mermaid diagram separating AI reasoning from commerce state |
+| [System Architecture](#system-architecture) | End-to-end Mermaid diagram + link to [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | [MCP Server and Tool Orchestration](#mcp-server-and-tool-orchestration) | Streamable HTTP `/mcp`, Bearer isolation, all 8 tools, and sequence diagram |
 | [Safety and Guardrails](#safety-and-guardrails) | Deterministic Python rules for diet, allergens, budgets, injections, and orders |
 | [Evaluation Dashboard](#evaluation-dashboard) | Unmocked 54/54 benchmark scorecard, token/cost tracking, and latency metrics |
 | [Technical Decisions](#technical-decisions) | Engineering rationale behind MCP, LangGraph, confirmations, and SQL tuning |
-| [Challenge Alignment](#challenge-alignment) | Requirement-to-implementation matrix plus completed bonus capabilities |
+| [Feature Status and Challenge Alignment](#feature-status-and-challenge-alignment) | Requirement checklist, implementation status, and completed bonus capabilities |
+| [Test Logins](#test-logins) | Google OAuth access plus isolated passwordless test user generation (`/api/eval/token`) |
+| [Setup and Environment Configuration](#setup-and-environment-configuration) | Local setup commands, `.env.example`, seeding, tests, and benchmark execution |
+| [AI Usage Log](#ai-usage-log) | Runtime Gemini models, token metrics, and engineering AI usage disclosure |
 | [Project Structure](#project-structure) | Repository layout and documentation links |
 
 </details>
@@ -216,6 +219,8 @@ To keep this repository strictly authentic without fabricated screenshots or PII
 ---
 
 ## System Architecture
+
+> Full technical architecture, 14-table ER data model, deployment topology, and documented vs. inferred trade-offs live in **[`ARCHITECTURE.md`](ARCHITECTURE.md)**.
 
 Twiggy Genie enforces a clean **two-layer separation of concerns**: probabilistic language understanding lives in **LangGraph + Gemini**, while every menu filter, cart mutation, price calculation, dietary/allergen gate, and order transaction runs inside **deterministic Commerce Services behind an authenticated MCP boundary**.
 
@@ -385,21 +390,152 @@ Twiggy Genie includes an unmocked end-to-end benchmark runner ([evaluations/](ev
 
 ---
 
-## Challenge Alignment
+## Feature Status and Challenge Alignment
 
-| Challenge Requirement | Verified Implementation in Twiggy Genie |
-| :--- | :--- |
-| **Multi-City / Cuisine / Diet Dataset Integrity** | `120` restaurants & `3,000` dishes validated with strict `R001`&ndash;`R120` / `D0001`&ndash;`D3000` ID parity across 6 cities & 8 cuisines |
-| **Strict Dietary, Jain & Allergen Safety** | Deterministic Python validators + conservative unknown-allergen blocking enforced across Discovery, Cart, Preview & Placement |
-| **Authenticated Streamable HTTP MCP Server** | Official Python MCP SDK exposing all **8 required tools** over `/mcp` with per-request Bearer user resolution |
-| **LangGraph Ordering Agent & Explicit Confirmation** | Multi-turn LangGraph concierge + `SafetyGate` requiring unambiguous approval (plus extra confirmation above `₹2,000`) |
-| **Prompt Injection & Data Security** | Catalog sanitizer + `<untrusted_catalog_text>` isolation; all injected restaurant descriptions neutralized cleanly |
-| **Atomic Checkout & Order Lifecycle Tracking** | Single-use `CNF-*` CAS locking, server pricing, idempotency keys & background lifecycle simulator (`PLACED -> DELIVERED`) |
-| **Automated Evaluation Harness** | Unmocked 54-scenario CLI benchmark reporting task success, zero violations, latency, tokens, and estimated USD cost |
-| **Bonus: Bilingual Hinglish Support** | Turn-strict Romanized Hinglish intent extraction, allergen synonym mapping (`moongfali`/`doodh`), and natural replies |
-| **Bonus: Collaborative Group Ordering** | Shareable `/group/[code]` links with 4s live refresh, host diet lock, auto-seeded host cart, and cart contributor pills |
-| **Bonus: Contextual Cravings & Memory** | Meal-window prompt suggestions (`Breakfast` through `Late Night`) and *"Your Safe Usuals"* re-verified against active diet |
-| **Bonus: Editorial Landing & Motion Choreography** | 5-stage scroll-linked *Paneer Dum Biryani* assembly sequence + interactive demo preview with `prefers-reduced-motion` fallback |
+| Capability | Category | Status | Verified Implementation in Twiggy Genie |
+| :--- | :--- | :---: | :--- |
+| **Multi-City / Cuisine / Diet Catalog** | Core | Implemented | `120` restaurants & `3,000` dishes preserving `R001`&ndash;`R120` / `D0001`&ndash;`D3000` across 6 cities & 8 cuisines |
+| **Dietary, Jain & Allergen Safety** | Core | Implemented | Deterministic validators + conservative uncertain/missing allergen blocking across search, cart, preview & checkout |
+| **Authenticated Streamable HTTP MCP** | Core | Implemented | Official Python MCP SDK exposing all **8 required tools** over `/mcp` with per-request Bearer JWT isolation |
+| **LangGraph Genie & Explicit Checkout** | Core | Implemented | Multi-turn LangGraph workflow + `SafetyGate` requiring explicit approval and extra `> ₹2,000` secondary confirmation |
+| **Prompt Injection & Data Security** | Core | Implemented | `sanitize_catalog_text` + `<untrusted_catalog_text>` boundaries neutralizing injected descriptions (`R007`, `R023`, etc.) |
+| **Atomic Checkout & Order Simulator** | Core | Implemented | Single-use `CNF-*` CAS locking, server pricing, idempotency keys & 15s background lifecycle simulator (`PLACED` &rarr; `DELIVERED`) |
+| **Automated Evaluation Harness** | Core | Implemented | Unmocked 54-scenario CLI benchmark reporting task success (`100%`), `0` violations, latency, tokens & USD cost |
+| **Bilingual Hinglish Support** | Bonus | Implemented | Turn-strict Romanized Hinglish intent matching, allergen aliases (`moongfali`/`doodh`), and natural Hinglish replies |
+| **Collaborative Group Ordering** | Bonus | Implemented | Shareable `/group/[code]` links with 4s live refresh, host safety locks, auto-seeded host items & cart contributor pills |
+| **Contextual Cravings & Memory** | Bonus | Implemented | Meal-window prompts (`Breakfast` through `Late Night`) & *"Your Safe Usuals"* re-verified against active diet |
+| **Editorial Scroll Choreography** | Bonus | Implemented | 5-stage scroll-linked *Paneer Dum Biryani* reveal + interactive non-transactional preview with reduced-motion fallback |
+
+---
+
+## Test Logins
+
+No hardcoded privileged credentials are needed or committed cleanly to the repository. Judges and automated evaluators can sign in cleanly through **two supported paths**:
+
+### 1. Incognito Browser Testing (Human Judges)
+
+1. **Public Views (No Login Required):** Visit **[https://twiggygenie-agent.vercel.app/](https://twiggygenie-agent.vercel.app/)** in an Incognito window to explore the full landing page, scroll choreography, interactive showcase, and partner restaurants.
+2. **Google OAuth Sign-In:** Click **Start with Genie** and choose **Continue with Google** (`/login`). Any valid Google account is provisioned automatically into PostgreSQL on first sign-in with an isolated profile and 72-hour session JWT.
+
+### 2. Instant Isolated Test Users (`POST /api/eval/token`)
+
+For reproducible, passwordless testing of custom profiles (Veg, strict Jain, Peanut Allergy, Non-Veg) via Swagger `/docs`, CLI/MCP clients, or directly inside the web UI:
+
+<details>
+<summary><strong>Step-by-Step Guide &amp; Profile Presets to Log In on the Frontend UI</strong></summary>
+
+> **Important:** Always match the backend and frontend pair (`deployed backend -> https://twiggygenie-agent.vercel.app`, or `http://localhost:8000 -> http://localhost:3000`). Tokens signed on one server's `JWT_SECRET_KEY` will return `401` on the other.
+
+#### Option A &mdash; Generate in Swagger UI (`/docs`) & Open in Browser
+
+1. Open `<API_BASE_URL>/docs` (your deployed backend `/docs` for Vercel, or `http://localhost:8000/docs` locally).
+2. Expand **`POST /api/eval/token`** &rarr; **Try it out** &rarr; paste a profile JSON &rarr; **Execute**:
+   ```json
+   {
+     "diet": "veg",
+     "allergens": ["peanut"],
+     "city": "Bengaluru",
+     "budget": 500
+   }
+   ```
+3. Copy **only** the raw JWT string inside `"token": "..."` (starts with `eyJ...` &mdash; **do not** include double quotes `"`, `<` `>` brackets, or the word `Bearer `). *(Swagger's `Authorize` button is only for calling endpoints inside `/docs` and is not needed for the frontend.)*
+4. Open a fresh tab (or Incognito window) and paste the token cleanly after `#access_token=`:
+   ```text
+   https://twiggygenie-agent.vercel.app/auth/callback#access_token=PASTE_RAW_JWT_HERE
+   ```
+   *(For local development, replace the origin with `http://localhost:3000`.)*
+5. Press **Enter** &mdash; `/auth/callback` validates the token via `POST /api/v1/auth/session`, saves a 72-hour session token, strips the hash from the URL bar, and signs straight into `/genie` as that exact isolated test user.
+
+#### Option B &mdash; Generate via `curl` (Copy-Ready Test Profiles)
+
+```bash
+# Preset A: Vegetarian + Peanut Allergy (Bengaluru, ₹500 budget)
+curl -X POST "<API_BASE_URL>/api/eval/token" \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+
+# Preset B: Strict Jain Profile + Dairy Allergy (Mumbai, ₹800 budget)
+curl -X POST "<API_BASE_URL>/api/eval/token" \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"jain","allergens":["dairy"],"city":"Mumbai","budget":800}'
+
+# Preset C: Eggetarian Profile (Hyderabad, ₹600 budget)
+curl -X POST "<API_BASE_URL>/api/eval/token" \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"eggetarian","allergens":[],"city":"Hyderabad","budget":600}'
+```
+
+</details>
+
+---
+
+## Setup and Environment Configuration
+
+<details>
+<summary><strong>Full Local Setup, <code>.env.example</code>, Dataset Seeding, Tests & Evaluation Commands</strong></summary>
+
+### Prerequisites
+- **Python** `3.11+` and **uv** (`0.11+`)
+- **Node.js** `24+` and **npm** (`11+`)
+- **PostgreSQL 16+** (Docker via `docker-compose.yml` or Supabase PostgreSQL) & **Redis 8**
+
+### 1. Environment Variables (`.env.example`)
+Copy the secret-free template **[`.env.example`](.env.example)** to `.env` in the repository root and set `DATABASE_URL`, `JWT_SECRET_KEY`, `GEMINI_API_KEY`, and Supabase Google OAuth variables:
+
+```bash
+cp .env.example .env
+```
+
+### 2. Start Local Infra, Run Migrations & Seed Dataset
+```bash
+# Optional local PostgreSQL + Redis containers
+docker compose up -d
+
+cd backend
+uv sync
+uv run alembic upgrade head
+uv run python scripts/seed_dataset.py --source json
+```
+
+### 3. Run Backend (`/api/v1/*` + `/mcp`) & Frontend (`apps/web`)
+```bash
+# Terminal 1 — Backend API & Streamable HTTP MCP Server
+cd backend
+uv run uvicorn twiggy.api.main:app --reload --host 0.0.0.0 --port 8000
+
+# Terminal 2 — Next.js Frontend
+cd apps/web
+npm install
+npm run dev
+```
+
+### 4. Verification Suites & Automated Benchmark
+```bash
+# Backend checks & deterministic tests (64 cases)
+cd backend
+uv run ruff check src tests scripts migrations ../evaluations
+uv run mypy src
+uv run pytest -v
+
+# Frontend checks & unit tests (28 cases)
+cd apps/web
+npm run typecheck && npm run lint && npm test
+
+# Unmocked Phase 8 Evaluation Runner (requires GEMINI_API_KEY & seeded DB)
+cd backend
+uv run python ../evaluations/run_evals.py --suite all --delay-ms 300
+```
+
+</details>
+
+---
+
+## AI Usage Log
+
+| Scope | Model / Tooling Used | How It Was Verified & Governed |
+| :--- | :--- | :--- |
+| **Runtime Genie Agent** | Google Gemini Developer API (`gemini-3.1-flash-lite` primary, `gemini-3.5-flash-lite` automatic failover) via LangGraph (`langgraph`) & `langchain-google-genai` | All 54 benchmark scenarios (`511,294` total tokens / `$0.053208` logged in [`eval_20261224_131632.json`](evaluations/reports/eval_20261224_131632.json)) execute against real MCP tool calls enforced by Python `SafetyGate` and server-side guardrails. |
+| **Development & Engineering Workflow** | AI coding assistance used alongside human architecture design across multi-phase planning, scaffolding, refactoring, test expansion, SQL query optimization, and documentation | Every generated change was reviewed locally, linted (`ruff`, `mypy --strict`, `tsc --noEmit`, `eslint`), and verified with automated tests (`64` backend pytest + `28` Vitest + unmocked evaluation runs) and manual browser QA. |
 
 ---
 
@@ -423,10 +559,13 @@ Twiggy-Genie/
 │   │   └── simulator/      # Deterministic 15s order lifecycle progression loop
 ├── data/                   # Official dataset (data/raw/ read-only) — see data/README.md
 ├── docs/                   # Deeper technical references: docs/AGENT_WORKFLOW.md & docs/MCP.md
-└── evaluations/            # Phase 8 unmocked benchmark framework, metrics & JSON/Markdown reports
+├── evaluations/            # Phase 8 unmocked benchmark framework, metrics & JSON/Markdown reports
+├── .env.example            # Secret-free runtime configuration template
+├── ARCHITECTURE.md         # Complete system architecture, ER model, trade-offs & deployment spec
+└── README.md               # Showcase, live demo guide, test logins, setup, benchmarks & AI usage log
 ```
 
-- **Deep Technical References:** [MCP Server Contract](docs/MCP.md) &middot; [LangGraph & SSE Streaming Contract](docs/AGENT_WORKFLOW.md) &middot; [Evaluation Framework](evaluations/README.md) &middot; [Dataset Notes](data/README.md)
+- **Deep Technical References:** [System Architecture](ARCHITECTURE.md) &middot; [MCP Server Contract](docs/MCP.md) &middot; [LangGraph & SSE Streaming Contract](docs/AGENT_WORKFLOW.md) &middot; [Evaluation Framework](evaluations/README.md) &middot; [Dataset Notes](data/README.md)
 
 </details>
 
