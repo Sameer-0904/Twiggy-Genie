@@ -229,13 +229,18 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         )
     ).scalar_one()
 
-    veg_dish = (
-        await db_session.execute(
-            select(DishModel)
-            .where(DishModel.restaurant_id == open_rest.id, DishModel.veg_type == VegType.VEG)
-            .limit(1)
-        )
-    ).scalar_one()
+    veg_dishes = list(
+        (
+            await db_session.execute(
+                select(DishModel)
+                .where(DishModel.restaurant_id == open_rest.id, DishModel.veg_type == VegType.VEG)
+                .limit(2)
+            )
+        ).scalars().all()
+    )
+    assert len(veg_dishes) >= 2
+    veg_dish = veg_dishes[0]
+    veg_dish_2 = veg_dishes[1]
     nonveg_dish = (
         await db_session.execute(
             select(DishModel).where(DishModel.veg_type == VegType.NONVEG).limit(1)
@@ -313,13 +318,33 @@ async def test_group_cart_and_contextual_apis_enforce_owner_and_host_safety(
         )
         assert unauth_sync.status_code == 403
 
-        # Authenticated host loads shared group cart cleanly into their personal cart.
+        # Second friend (another logged-in account) adds a DIFFERENT dish + repeats the first
+        friend_2_add_diff = await client.post(
+            f"/api/v1/group-carts/{share_code}/items",
+            json={"dish_id": veg_dish_2.id, "participant_name": "Priya", "quantity": 1},
+            headers={"Authorization": f"Bearer {tok_other}"},
+        )
+        assert friend_2_add_diff.status_code == 200
+
+        friend_2_add_same = await client.post(
+            f"/api/v1/group-carts/{share_code}/items",
+            json={"dish_id": veg_dish.id, "participant_name": "Priya", "quantity": 1},
+            headers={"Authorization": f"Bearer {tok_other}"},
+        )
+        assert friend_2_add_same.status_code == 200
+        assert friend_2_add_same.json()["item_count"] == 4
+        assert friend_2_add_same.json()["participant_count"] == 2
+
+        # Authenticated host loads ALL shared group items cleanly into their personal cart.
         host_sync = await client.post(
             f"/api/v1/group-carts/{share_code}/sync-to-cart",
             headers={"Authorization": f"Bearer {tok_host}"},
         )
         assert host_sync.status_code == 200
-        assert host_sync.json()["item_count"] == 2
+        synced_body = host_sync.json()
+        assert synced_body["item_count"] == 4
+        synced_by_dish = {entry["dish_id"]: entry["quantity"] for entry in synced_body["items"]}
+        assert synced_by_dish == {veg_dish.id: 3, veg_dish_2.id: 1}
 
         view_after = await client.get(f"/api/v1/group-carts/{share_code}")
         assert view_after.status_code == 200

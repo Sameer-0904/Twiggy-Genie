@@ -321,7 +321,7 @@ class GroupCartService:
                 owner,
                 dish_id=dish_id,
                 quantity=min(MAX_ITEM_QUANTITY, qty),
-                replace_restaurant_cart=True,
+                replace_restaurant_cart=False,
             )
 
         locked_group = await self._group_repo.get_by_code(share_code, for_update=True)

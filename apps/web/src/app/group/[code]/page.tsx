@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -37,6 +37,8 @@ export default function GroupCartPage() {
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mutatingRef = useRef(false);
+  const syncEpochRef = useRef(0);
 
   useEffect(() => {
     if (!shareCode) return;
@@ -113,6 +115,48 @@ export default function GroupCartPage() {
     };
   }, [group, selectedRestId]);
 
+  const groupStatus = group?.status;
+
+  useEffect(() => {
+    if (!shareCode || groupStatus !== "OPEN") return;
+
+    let cancelled = false;
+
+    async function refreshGroup(): Promise<void> {
+      if (mutatingRef.current) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const startEpoch = syncEpochRef.current;
+      try {
+        const latest = await groupCartsApi.getByCode(shareCode);
+        if (cancelled || mutatingRef.current || startEpoch !== syncEpochRef.current) return;
+        setGroup(latest);
+        if (latest.restaurant?.id) {
+          setSelectedRestId((prev) => prev || latest.restaurant!.id);
+        }
+      } catch {
+        // Silent background refresh
+      }
+    }
+
+    const intervalId = window.setInterval(() => {
+      void refreshGroup();
+    }, 4000);
+    const onFocusOrVisible = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void refreshGroup();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [shareCode, groupStatus]);
+
   async function handleCopyLink(): Promise<void> {
     if (typeof window === "undefined") return;
     await navigator.clipboard.writeText(window.location.href);
@@ -125,6 +169,8 @@ export default function GroupCartPage() {
       setError("Enter your name before adding dishes.");
       return;
     }
+    syncEpochRef.current += 1;
+    mutatingRef.current = true;
     setMutating(true);
     setError(null);
     try {
@@ -140,12 +186,15 @@ export default function GroupCartPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add dish to group cart.");
     } finally {
+      mutatingRef.current = false;
       setMutating(false);
     }
   }
 
   async function handleRemoveItem(itemId: string): Promise<void> {
     if (!group) return;
+    syncEpochRef.current += 1;
+    mutatingRef.current = true;
     setMutating(true);
     setError(null);
     try {
@@ -158,21 +207,25 @@ export default function GroupCartPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not remove item.");
     } finally {
+      mutatingRef.current = false;
       setMutating(false);
     }
   }
 
   async function handleOwnerCheckout(): Promise<void> {
     if (!group) return;
+    syncEpochRef.current += 1;
+    mutatingRef.current = true;
     setMutating(true);
     setError(null);
     try {
-      await groupCartsApi.syncToCart(group.share_code);
-      await cartActions.loadCart();
+      const syncedCart = await groupCartsApi.syncToCart(group.share_code);
+      cartActions.applyStreamCart(syncedCart);
       router.push("/genie");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Only the host can check out this order.");
     } finally {
+      mutatingRef.current = false;
       setMutating(false);
     }
   }

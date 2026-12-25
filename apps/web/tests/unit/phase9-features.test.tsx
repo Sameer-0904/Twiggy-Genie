@@ -1,23 +1,32 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const pushMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: vi.fn(),
-    push: vi.fn(),
+    push: pushMock,
   }),
   usePathname: () => "/genie",
+  useParams: () => ({ code: "GRP-LIVE1" }),
 }));
 
+import GroupCartPage from "@/app/group/[code]/page";
 import { GenieWorkspace } from "@/components/genie/chat-interface/genie-workspace";
-import { recommendationsApi } from "@/lib/api-client";
+import { groupCartsApi, recommendationsApi, restaurantsApi } from "@/lib/api-client";
 import { authActions } from "@/stores/auth-store";
+import { cartActions } from "@/stores/cart-store";
 import { genieActions } from "@/stores/genie-store";
+import type { CartResponse, GroupCartResponse } from "@/types/api";
 
 describe("Phase 9 Live Order Chat Tracking", () => {
   afterEach(() => {
     authActions.resetForTest();
     genieActions.reset();
+    cartActions.reset();
+    pushMock.mockReset();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -119,5 +128,159 @@ describe("Phase 9 Live Order Chat Tracking", () => {
     const liveMsgs = snap.messages.filter((m) => m.id === "live-ORD-P9-TEST1-PREPARING");
     expect(liveMsgs).toHaveLength(1);
     expect(liveMsgs[0].content).toContain("preparing your order #ORD-P9-TEST1");
+  });
+
+  it("auto-refreshes remote member items on /group/[code] and syncs full multi-dish cart to checkout", async () => {
+    vi.useFakeTimers();
+
+    const initialGroup: GroupCartResponse = {
+      id: "gc-1",
+      share_code: "GRP-LIVE1",
+      title: "Friday Feast",
+      status: "OPEN",
+      host_label: "Sameer",
+      host_city: "Bengaluru",
+      host_diet: "veg",
+      host_allergens: [],
+      is_owner: true,
+      restaurant: {
+        id: "R001",
+        name: "Chaat Hub 1",
+        city: "Bengaluru",
+        cuisine: "South Indian",
+        is_open: true,
+      },
+      items: [
+        {
+          id: "gi-1",
+          dish_id: "D0001",
+          dish_name: "Mysore Masala Dosa",
+          veg_type: "veg",
+          jain_friendly: false,
+          participant_name: "Sameer",
+          unit_price: 200,
+          quantity: 1,
+          line_total: 200,
+          note: null,
+        },
+      ],
+      participant_count: 1,
+      item_count: 1,
+      subtotal: 200,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    };
+
+    const updatedGroup: GroupCartResponse = {
+      ...initialGroup,
+      participant_count: 2,
+      item_count: 2,
+      subtotal: 350,
+      items: [
+        ...initialGroup.items,
+        {
+          id: "gi-2",
+          dish_id: "D0002",
+          dish_name: "Idli Sambar",
+          veg_type: "veg",
+          jain_friendly: true,
+          participant_name: "Priya",
+          unit_price: 150,
+          quantity: 1,
+          line_total: 150,
+          note: null,
+        },
+      ],
+    };
+
+    const mergedCart: CartResponse = {
+      cart_id: "c-merged",
+      version: 2,
+      restaurant: initialGroup.restaurant,
+      items: [
+        {
+          id: "ci-1",
+          dish_id: "D0001",
+          dish_name: "Mysore Masala Dosa",
+          veg_type: "veg",
+          jain_friendly: false,
+          allergens: [],
+          unit_price: 200,
+          quantity: 1,
+          line_total: 200,
+          prep_minutes: 12,
+        },
+        {
+          id: "ci-2",
+          dish_id: "D0002",
+          dish_name: "Idli Sambar",
+          veg_type: "veg",
+          jain_friendly: true,
+          allergens: [],
+          unit_price: 150,
+          quantity: 1,
+          line_total: 150,
+          prep_minutes: 10,
+        },
+      ],
+      item_count: 2,
+      subtotal: 350,
+      delivery_fee: 40,
+      taxes: 18,
+      total_amount: 408,
+      estimated_eta_minutes: 25,
+      restaurant_is_open: true,
+      budget_exceeded: false,
+    };
+
+    vi.spyOn(groupCartsApi, "getByCode")
+      .mockResolvedValueOnce(initialGroup)
+      .mockResolvedValue(updatedGroup);
+    vi.spyOn(restaurantsApi, "getMenu").mockResolvedValue({
+      restaurant: {
+        id: "R001",
+        name: "Chaat Hub 1",
+        city: "Bengaluru",
+        cuisine: "South Indian",
+        description: "Fresh South Indian",
+        rating: 4.5,
+        price_band: 2,
+        open_hours: "09:00-23:00",
+        is_open: true,
+        dish_count: 10,
+        veg_dish_count: 10,
+        jain_dish_count: 4,
+        min_dish_price: 120,
+        max_dish_price: 320,
+        estimated_travel_minutes: 15,
+        estimated_min_eta_minutes: 25,
+      },
+      items: [],
+      total_items: 0,
+    });
+    const syncSpy = vi.spyOn(groupCartsApi, "syncToCart").mockResolvedValueOnce(mergedCart);
+
+    render(<GroupCartPage />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Shared Basket (1 items)")).toBeDefined();
+
+    // After 4s interval, Priya's item appears automatically with zero page refresh
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(screen.getByText("Shared Basket (2 items)")).toBeDefined();
+    expect(screen.getByText("Priya")).toBeDefined();
+    expect(screen.getByText("Idli Sambar")).toBeDefined();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Load Group Items to Checkout Cart/i }));
+      await Promise.resolve();
+    });
+    expect(syncSpy).toHaveBeenCalledWith("GRP-LIVE1");
+    expect(cartActions.getSnapshot().cart?.items).toHaveLength(2);
+    expect(pushMock).toHaveBeenCalledWith("/genie");
   });
 });
